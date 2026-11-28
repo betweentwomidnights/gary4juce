@@ -362,6 +362,7 @@ void Gary4juceAudioProcessorEditor::updateYueyEnablementSnapshot()
         // Fetch the pool alongside the ceiling, so the first roll is instant
         // rather than the click that starts a request.
         refreshYueyDicePrompts();
+        refreshYueyStyles(false);
     }
 }
 
@@ -476,6 +477,7 @@ void Gary4juceAudioProcessorEditor::sendToYuey()
             payload->setProperty("symbolic_mode", "melody");
         }
         payload->setProperty("seed", yueyUI != nullptr ? yueyUI->getSeed() : -1);
+        addYueyStyle(*payload);
 
         submitYueyJson("/generate", juce::JSON::toString(juce::var(payload.get())),
                         ActiveOp::YueyGenerate, "creating with yuey");
@@ -493,7 +495,9 @@ void Gary4juceAudioProcessorEditor::sendToYuey()
     // No lyrics is a legitimate request, not a mistake. The backend only
     // rejects lyrics *with* instrumental, never their absence, and yuey left to
     // sing whatever it likes is something people ask for on purpose.
-    if (!currentYueyRemixInstrumental && currentCareyLyrics.trim().isEmpty())
+    const auto* remixStyle = activeYueyStyle();
+    if (!currentYueyRemixInstrumental && (remixStyle == nullptr || !remixStyle->requiresCompanion)
+        && currentCareyLyrics.trim().isEmpty())
         showStatusMessage("no lyrics - yuey will sing whatever it likes", 4000);
 
     // A midi source is already a score: nothing to load, nothing to transcribe.
@@ -585,6 +589,7 @@ void Gary4juceAudioProcessorEditor::continueYueyFromTranscription(const juce::St
         payload->setProperty("target_bars", 0);
     }
     payload->setProperty("seed", yueyUI != nullptr ? yueyUI->getSeed() : -1);
+    addYueyStyle(*payload);
 
     if (adoptPlan)
         applyYueyPlanMetadata(renderAbc);
@@ -607,6 +612,7 @@ void Gary4juceAudioProcessorEditor::remixYueyFromTranscription(const juce::Strin
     payload->setProperty("abc", renderAbc);
     payload->setProperty("symbolic_mode", currentYueyTranscriptionMode == "full" ? "full" : "melody");
     payload->setProperty("seed", yueyUI != nullptr ? yueyUI->getSeed() : -1);
+    addYueyStyle(*payload);
     applyYueyPlanMetadata(renderAbc);
     submitYueyJson("/generate", juce::JSON::toString(juce::var(payload.get())),
                   ActiveOp::YueyRemix, "remixing from transcribed score");
@@ -791,6 +797,7 @@ void Gary4juceAudioProcessorEditor::sendYueyMidi(bool remixing)
     payload->setProperty("abc", abc);  // never together with abc_prefix
     payload->setProperty("symbolic_mode", symbolicMode);
     payload->setProperty("seed", yueyUI != nullptr ? yueyUI->getSeed() : -1);
+    addYueyStyle(*payload);
     submitYueyJson("/generate", juce::JSON::toString(juce::var(payload.get())),
                    ActiveOp::YueyRemix, "rendering your midi");
 }
@@ -1207,6 +1214,159 @@ void Gary4juceAudioProcessorEditor::refreshYueyDicePrompts()
     });
 }
 
+// The styles the backend can render, from the same /loras yuey's own web UI
+// reads. A style the trainer published carries a `training` sidecar in
+// format yue2-trained-style-v1 with its prompts, and one imported with
+// yue2-lora-convert the same in yue2-imported-style-v1 (companion always
+// null, so it never locks instrumental); anything else in the list is
+// a companion the backend applies by itself (the instrumental planner, the
+// real-audio NAR) or an untracked file, and is not offered.
+void Gary4juceAudioProcessorEditor::refreshYueyStyles(bool force)
+{
+    if (!yueyUI || !isServiceReachable(ServiceType::Yuey))
+        return;
+
+    const auto requestUrl = getServiceUrl(ServiceType::Yuey, "/loras");
+    const auto nowMs = juce::Time::getCurrentTime().toMilliseconds();
+    // A new style appears when a training run publishes, so a backend that
+    // already answered is asked again, just not on every enablement pass.
+    // Opening the tab forces it; one that has not answered retries slowly.
+    const bool answered = requestUrl == yueyStylesSource;
+    const juce::int64 minimumGapMs = force ? 2000 : answered ? 60000 : 15000;
+    if (nowMs - yueyStylesLastFetchMs < minimumGapMs || yueyStylesFetchInFlight)
+        return;
+
+    yueyStylesFetchInFlight = true;
+    yueyStylesLastFetchMs = nowMs;
+
+    const std::weak_ptr<std::atomic<bool>> asyncAlive = editorAsyncAlive;
+    auto* editor = this;
+
+    juce::Thread::launch([asyncAlive, editor, requestUrl]()
+    {
+        juce::String responseText;
+        int statusCode = 0;
+        try
+        {
+            auto options = juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress)
+                .withConnectionTimeoutMs(4000)
+                .withStatusCode(&statusCode)
+                .withExtraHeaders("Accept: application/json");
+            if (auto stream = ServiceRequests::open(juce::URL(requestUrl), options))
+                responseText = stream->readEntireStreamAsString();
+        }
+        catch (...) {}
+
+        juce::MessageManager::callAsync([asyncAlive, editor, requestUrl, responseText, statusCode]()
+        {
+            const auto alive = asyncAlive.lock();
+            if (alive == nullptr || !alive->load(std::memory_order_acquire))
+                return;
+            editor->yueyStylesFetchInFlight = false;
+            if (editor->getServiceUrl(ServiceType::Yuey, "/loras") != requestUrl)
+                return; // the backend changed under us
+            // A backend without /loras, or one that did not answer, has no
+            // styles to offer; an old list from it would only be refused.
+            std::vector<YueyStyle> styles;
+            if (statusCode >= 200 && statusCode < 300 && responseText.isNotEmpty())
+            {
+                const auto root = juce::JSON::parse(responseText);
+                if (const auto* loras = root.getProperty("loras", {}).getArray())
+                {
+                    for (const auto& entry : *loras)
+                    {
+                        const auto training = entry.getProperty("training", {});
+                        const auto format = training.getProperty("format", {}).toString();
+                        if (format != "yue2-trained-style-v1" && format != "yue2-imported-style-v1")
+                            continue;
+                        YueyStyle style;
+                        style.name = entry.getProperty("name", {}).toString().trim();
+                        if (style.name.isEmpty())
+                            continue;
+                        style.label = training.getProperty("name", {}).toString().trim();
+                        if (style.label.isEmpty())
+                            style.label = style.name;
+                        // Only an explicit null means "trained without the
+                        // companion"; an older sidecar always names one.
+                        if (const auto* fields = training.getDynamicObject())
+                            style.requiresCompanion = !fields->hasProperty("companion")
+                                || !fields->getProperty("companion").isVoid();
+                        if (const auto* prompts = training.getProperty("prompts", {}).getArray())
+                            for (const auto& prompt : *prompts)
+                                if (prompt.toString().trim().isNotEmpty())
+                                    style.prompts.addIfNotAlreadyThere(prompt.toString().trim());
+                        styles.push_back(std::move(style));
+                    }
+                }
+                editor->yueyStylesSource = requestUrl;
+            }
+            std::sort(styles.begin(), styles.end(), [](const YueyStyle& a, const YueyStyle& b)
+            {
+                return a.label.compareNatural(b.label) < 0;
+            });
+            editor->yueyStyles = std::move(styles);
+            editor->syncYueyStyleUi();
+        });
+    });
+}
+
+void Gary4juceAudioProcessorEditor::syncYueyStyleUi()
+{
+    if (!yueyUI)
+        return;
+    juce::StringArray names, labels;
+    juce::Array<bool> forcesInstrumental;
+    for (const auto& style : yueyStyles)
+    {
+        names.add(style.name);
+        labels.add(style.label);
+        forcesInstrumental.add(style.requiresCompanion);
+    }
+    yueyUI->setAvailableLoras(names, labels, forcesInstrumental);
+    yueyUI->setSelectedLora(currentYueyLora);
+    yueyUI->setLoraStrength(currentYueyLoraStrength);
+    yueyUI->setUseLora(currentYueyUseLora);
+    // The dropdown fell back to its first style when the saved one is gone.
+    if (!yueyStyles.empty())
+        currentYueyLora = yueyUI->getSelectedLora();
+}
+
+const Gary4juceAudioProcessorEditor::YueyStyle* Gary4juceAudioProcessorEditor::activeYueyStyle(bool scoreRender) const
+{
+    // Only audio continuation cannot take a style, and a score render is never that.
+    if (!yueyUI || !(scoreRender ? yueyUI->getUseLora() : yueyUI->loraApplies()))
+        return nullptr;
+    const auto name = yueyUI->getSelectedLora();
+    for (const auto& style : yueyStyles)
+        if (style.name == name)
+            return &style;
+    return nullptr;
+}
+
+// A style is a render_loras entry: the backend adds it for semantic
+// generation and acoustic rendering only. For a style trained on the frozen
+// instrumental companion it puts the companion first, keeps planning common,
+// and makes the job instrumental with a full score; it refuses lyrics with
+// one, so none are sent. A style trained without the companion rides on the
+// job as the user set it up, lyrics and instrumental toggle included.
+void Gary4juceAudioProcessorEditor::addYueyStyle(juce::DynamicObject& payload, bool scoreRender) const
+{
+    const auto* style = activeYueyStyle(scoreRender);
+    if (style == nullptr)
+        return;
+    juce::DynamicObject::Ptr entry = new juce::DynamicObject();
+    entry->setProperty("name", style->name);
+    entry->setProperty("strength", yueyUI->getLoraStrength());
+    juce::Array<juce::var> loras;
+    loras.add(juce::var(entry.get()));
+    payload.setProperty("render_loras", loras);
+    if (style->requiresCompanion)
+    {
+        payload.setProperty("instrumental", true);
+        payload.setProperty("lyrics", juce::String());
+    }
+}
+
 void Gary4juceAudioProcessorEditor::setYueyPrompt(const juce::String& text)
 {
     currentYueyCreatePrompt = text;
@@ -1225,11 +1385,18 @@ juce::String Gary4juceAudioProcessorEditor::pickYueyDicePrompt(bool instrumental
                                                                const juce::String& current,
                                                                juce::String& problem)
 {
+    // A style rolls from the captions it was trained on, which carry its
+    // trigger; one published without any falls back to the backend's pool,
+    // instrumental when the style forces an instrumental request.
+    const auto* style = activeYueyStyle();
+    if (style != nullptr && style->requiresCompanion)
+        instrumental = true;
     // Prefer the bucket that matches, but a backend that only answered with
     // one should still roll rather than do nothing.
     const auto& preferred = instrumental ? yueyDiceInstrumental : yueyDiceVocal;
     const auto& fallback = instrumental ? yueyDiceVocal : yueyDiceInstrumental;
-    const auto& pool = preferred.isEmpty() ? fallback : preferred;
+    const auto& pool = style != nullptr && !style->prompts.isEmpty() ? style->prompts
+        : preferred.isEmpty() ? fallback : preferred;
 
     if (pool.isEmpty())
     {
@@ -2417,6 +2584,8 @@ void Gary4juceAudioProcessorEditor::renderYueyScore(const juce::String& abc, boo
     // advisory. Say which one the user picked rather than relying on that.
     payload->setProperty("symbolic_mode", fullScore ? "full" : "melody");
     payload->setProperty("seed", yueyUI != nullptr ? yueyUI->getSeed() : -1);
+    // A score render is a create-style job whichever sub-tab is showing.
+    addYueyStyle(*payload, true);
 
     submitYueyJson("/generate", juce::JSON::toString(juce::var(payload.get())),
                    ActiveOp::YueyGenerate, "rendering the edited score");

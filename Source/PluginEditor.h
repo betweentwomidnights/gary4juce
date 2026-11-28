@@ -620,6 +620,35 @@ private:
     // instrumental toggle of whichever tab rolled: an instrumental job has a
     // no-vocals preamble prefixed to its style, so a prompt naming a singer
     // there would argue with it.
+    // Yuey styles, from GET /loras. Only entries the trainer published (a
+    // "yue2-trained-style-v1" sidecar) or yue2-lora-convert imported
+    // ("yue2-imported-style-v1") are styles; the rest of that list is the
+    // backend's own companions. One style carries an AR and
+    // a NAR adapter merged into one file, so to the client it is one name.
+    struct YueyStyle
+    {
+        juce::String name;          // what /loras calls it, sent back verbatim
+        juce::String label;         // the name the user trained it under
+        juce::StringArray prompts;  // its training captions, for the dice
+        // Its sidecar names a frozen companion (or predates the choice): the
+        // backend then accepts only instrumental requests with it. False for
+        // a style trained with "companion": null.
+        bool requiresCompanion = true;
+    };
+    std::vector<YueyStyle> yueyStyles;
+    juce::String yueyStylesSource;  // the /loras URL that answered
+    juce::int64 yueyStylesLastFetchMs = 0;
+    bool yueyStylesFetchInFlight = false;
+    bool currentYueyUseLora = false;
+    juce::String currentYueyLora;
+    double currentYueyLoraStrength = 1.0;
+    void refreshYueyStyles(bool force);
+    void syncYueyStyleUi();
+    // The style the next job carries, or null. scoreRender is the score
+    // window's render, which can take one whatever sub-tab is showing.
+    const YueyStyle* activeYueyStyle(bool scoreRender = false) const;
+    void addYueyStyle(juce::DynamicObject& payload, bool scoreRender = false) const;
+
     juce::StringArray yueyDiceInstrumental;
     juce::StringArray yueyDiceVocal;
     juce::String yueyDiceSource;

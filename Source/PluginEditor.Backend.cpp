@@ -55,6 +55,13 @@ void Gary4juceAudioProcessorEditor::toggleBackend()
     sa3LoraLastFetchMs = 0;
     syncSA3LoraUi();
 
+    // Yuey's trained styles are per backend too. The choice is kept, for when
+    // the backend that has it is back.
+    yueyStyles.clear();
+    yueyStylesSource.clear();
+    yueyStylesLastFetchMs = 0;
+    syncYueyStyleUi();
+
     // Update carey tab availability (now available on both backends)
     updateCareyTabAvailability();
 

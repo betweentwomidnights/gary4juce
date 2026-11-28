@@ -83,6 +83,84 @@ void snapshot(YueyUI& ui, const juce::File& folder, const juce::String& name, in
     std::cout << "wrote " << file.getFullPathName().toStdString() << "\n";
 }
 
+// The trained-style row: shared by the three sub-tabs, instrumental while it applies, and unable to
+// apply to audio continuation, which the backend refuses a style for.
+void loraCases(const juce::File& folder)
+{
+    YueyUI ui;
+    ui.setIsStandalone(true);
+    ui.setAudioSourceAvailability(true, true);
+    ui.setCreatePrompt("koan_palette, dusty tape keys");
+    ui.setCreateInstrumental(false);
+    ui.setRemixInstrumental(false);
+    int notified = 0;
+    ui.onLoraChanged = [&] { ++notified; };
+    // The dropdown lives in the scrolling content, so look for it below the top level.
+    std::function<juce::Component*(juce::Component&)> findCombo = [&](juce::Component& parent) -> juce::Component*
+    {
+        for (auto* child : parent.getChildren())
+        {
+            if (child->getComponentID() == "yuey-lora-combo") return child;
+            if (auto* found = findCombo(*child)) return found;
+        }
+        return nullptr;
+    };
+    auto* combo = findCombo(ui);
+    check(combo != nullptr, "the lora dropdown exists");
+    const auto comboShown = [&] { return combo != nullptr && combo->isVisible(); };
+
+    ui.setUseLora(true);
+    check(!ui.getUseLora() && !ui.loraApplies(), "use lora does not stick over an empty backend");
+    check(!comboShown(), "no dropdown over an empty backend");
+    snapshot(ui, folder, "lora-1-none", 400, 560);
+
+    ui.setAvailableLoras({ "koan-v1-F32", "dusty-keys-F32" }, { "koan v1", "" });
+    ui.setSelectedLora("dusty-keys-F32");
+    ui.setUseLora(false);
+    check(!comboShown(), "as in carey, the dropdown waits for use lora");
+    snapshot(ui, folder, "lora-1b-listed-off", 400, 560);
+    ui.setUseLora(true);
+    check(comboShown(), "ticking use lora reveals the dropdown");
+    check(ui.getUseLora() && ui.getSelectedLora() == "dusty-keys-F32", "a listed style can be chosen and turned on");
+    check(ui.loraApplies(), "a style applies to create");
+    check(!ui.getCreateInstrumental(), "the user's own instrumental choice is kept underneath the style");
+    snapshot(ui, folder, "lora-2-create", 400, 600);
+
+    // A style trained without the instrumental companion leaves the toggle
+    // to the user; one trained on it (or listed without saying) locks it on.
+    ui.setAvailableLoras({ "kev-F32", "kev-nocompanion-F32" }, { "kev", "kev-nocompanion" }, { true, false });
+    ui.setSelectedLora("kev-nocompanion-F32");
+    ui.setUseLora(true);
+    check(ui.loraApplies() && !ui.loraForcesInstrumental(), "a style without the companion does not force instrumental");
+    ui.setSelectedLora("kev-F32");
+    ui.setUseLora(true);
+    check(ui.loraForcesInstrumental(), "a style trained on the companion forces instrumental");
+    ui.setAvailableLoras({ "kev-F32" }, { "kev" });
+    check(ui.loraForcesInstrumental(), "a style listed without the flag forces instrumental");
+
+    ui.setAvailableLoras({ "koan-v1-F32" }, { "koan v1" });
+    check(ui.getSelectedLora() == "koan-v1-F32", "a style the backend dropped falls back to one it lists");
+    check(ui.getUseLora(), "refreshing the list keeps use lora on");
+
+    ui.setCurrentSubTab(YueyUI::SubTab::Continue);
+    ui.setContinuationMethod(YueyUI::ContinuationMethod::Score);
+    check(ui.loraApplies(), "a style applies to score continuation");
+    ui.setContinuationMethod(YueyUI::ContinuationMethod::Audio);
+    check(!ui.loraApplies() && ui.getUseLora(), "audio continuation cannot take a style, but the choice survives");
+    check(!comboShown(), "audio continuation hides the dropdown");
+    snapshot(ui, folder, "lora-3-continue-audio", 400, 600);
+    ui.setMidiSourceSelected(true);
+    check(ui.loraApplies(), "a midi continuation is a score continuation, so a style applies");
+    ui.setMidiSourceSelected(false);
+    ui.setContinuationMethod(YueyUI::ContinuationMethod::Score);
+
+    ui.setLoraStrength(1.7);
+    check(juce::approximatelyEqual(ui.getLoraStrength(), 1.0), "strength is held to 0-1");
+    check(notified == 0, "setters do not report a user change");
+    ui.setUseLora(false);
+    check(!ui.loraApplies(), "turning use lora off removes the style");
+}
+
 void layoutCases(const juce::File& folder)
 {
     YueyUI ui;
@@ -219,6 +297,7 @@ int main(int argc, char** argv)
     ui.setMidiSourceSelected(false);
     tempoCases(ui, folder);
     layoutCases(folder);
+    loraCases(folder);
     std::cout << checks << " UI checks, " << failures << " failed\n";
     return failures == 0 ? 0 : 1;
 }
