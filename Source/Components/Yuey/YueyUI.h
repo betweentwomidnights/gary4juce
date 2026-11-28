@@ -8,6 +8,7 @@
 #include "../Base/BpmControl.h"
 #include "../Base/CustomButton.h"
 #include "../Base/CustomComboBox.h"
+#include "../Base/CustomSlider.h"
 #include "../Base/CustomTextEditor.h"
 #include "YueyMidiSlot.h"
 #include "../../Utils/CustomLookAndFeel.h"
@@ -73,6 +74,27 @@ public:
     juce::String getLastSeed() const { return lastSeed; }
     void setLastSeed(const juce::String& seed);
 
+    // A trained yuey style: one LoRA shared by all three sub-tabs, as the
+    // prompt and seed are. `names` go back to the backend; `labels` are what
+    // the dropdown shows, in the same order. `forcesInstrumental` says, per
+    // style, whether it was trained on the frozen instrumental companion
+    // (missing entries count as yes). While such a style applies the
+    // instrumental toggle reads on and cannot be changed; the user's own
+    // choice is kept underneath. A style trained without it leaves the
+    // toggle alone.
+    void setAvailableLoras(const juce::StringArray& names, const juce::StringArray& labels,
+                           const juce::Array<bool>& forcesInstrumental = {});
+    bool getUseLora() const { return useLoraToggle.getToggleState() && !loraOptionValues.isEmpty(); }
+    void setUseLora(bool enabled);
+    juce::String getSelectedLora() const;
+    void setSelectedLora(const juce::String& name);
+    double getLoraStrength() const { return loraStrengthSlider.getValue(); }
+    void setLoraStrength(double strength);
+    // On, and the current sub-tab can send one. Audio continuation cannot.
+    bool loraApplies() const;
+    // A style applies and it needs an instrumental request.
+    bool loraForcesInstrumental() const;
+
     bool getCreateFixedBars() const { return createFixedBars; }
     int getCreateBars() const;
     void setCreateLength(bool fixedBars, int bars);
@@ -122,6 +144,7 @@ public:
     std::function<void(MidiLane, const juce::File&)> onMidiFile;  // dropped or picked
     std::function<void(MidiLane)> onMidiCleared;
     std::function<void()> onPlanningChanged;
+    std::function<void()> onLoraChanged;  // toggle, choice or strength
     // Which tab asked. The editor owns the pool and the prompt fields, so it
     // decides what a roll means; this only reports that one happened.
     std::function<void(SubTab)> onDice;
@@ -143,6 +166,7 @@ private:
     void updateSubTabState();
     void updateLengthState();
     void updateInstrumentalState();
+    void updateLoraState();
     void updateSourceState();
     // The midi slots show on remix and continue while "midi" is the source; create is unchanged.
     bool midiActive() const { return midiSourceSelected && currentSubTab != SubTab::Create; }
@@ -234,6 +258,16 @@ private:
     CustomComboBox continueBarsComboBox;
     bool continueFixedBars = false;
     double naturalLengthCeiling = -1.0;
+
+    // As in carey, the toggle stands alone; ticking it reveals the choice and
+    // its strength underneath.
+    juce::ToggleButton useLoraToggle;
+    juce::Label loraLabel;
+    CustomComboBox loraComboBox;
+    juce::Label loraStrengthLabel;
+    CustomSlider loraStrengthSlider;
+    juce::StringArray loraOptionValues;
+    juce::Array<bool> loraOptionForcesInstrumental;
 
     // Shared by all three sub-tabs: a seed means the same thing to each.
     juce::ToggleButton useSeedToggle;

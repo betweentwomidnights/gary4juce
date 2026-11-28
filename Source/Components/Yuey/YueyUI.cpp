@@ -475,6 +475,50 @@ YueyUI::YueyUI()
     };
     addToContent(actionButton);
 
+    // A trained style rides on every score render: create, remix and score
+    // continuation. Its prompts become the dice pool while it is on.
+    useLoraToggle.setButtonText("use lora");
+    useLoraToggle.setToggleState(false, juce::dontSendNotification);
+    useLoraToggle.setColour(juce::ToggleButton::textColourId, juce::Colour(0xffcccccc));
+    useLoraToggle.setColour(juce::ToggleButton::tickColourId, Theme::Colors::Terry);
+    useLoraToggle.setEnabled(false);
+    useLoraToggle.onClick = [this]()
+    {
+        useLoraToggle.setToggleState(useLoraToggle.getToggleState() && !loraOptionValues.isEmpty(),
+                                     juce::dontSendNotification);
+        updateLoraState();
+        updateInstrumentalState();
+        if (onLoraChanged) onLoraChanged();
+    };
+    addToContent(useLoraToggle);
+
+    styleLabel(loraLabel, "lora");
+    addToContent(loraLabel);
+
+    loraComboBox.setComponentID("yuey-lora-combo");
+    loraComboBox.setTextWhenNothingSelected("no loras available");
+    loraComboBox.setTooltip("a style trained in gary4local; its training prompts feed the dice");
+    loraComboBox.setEnabled(false);
+    loraComboBox.onChange = [this]()
+    {
+        // Styles differ in whether they need an instrumental request.
+        updateInstrumentalState();
+        if (onLoraChanged) onLoraChanged();
+    };
+    addToContent(loraComboBox);
+
+    styleLabel(loraStrengthLabel, "lora strength");
+    loraStrengthLabel.setTooltip("0 = the base model, 1 = the style as trained");
+    addToContent(loraStrengthLabel);
+
+    loraStrengthSlider.setRange(0.0, 1.0, 0.01);
+    loraStrengthSlider.setValue(1.0, juce::dontSendNotification);
+    loraStrengthSlider.setNumDecimalPlacesToDisplay(2);
+    loraStrengthSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 50, 20);
+    loraStrengthSlider.setTooltip("0 = the base model, 1 = the style as trained");
+    loraStrengthSlider.onValueChange = [this]() { if (onLoraChanged) onLoraChanged(); };
+    addToContent(loraStrengthSlider);
+
     // Holding a seed is how to hear one change at a time: the same take with
     // instrumental on and off, or with a new prompt. Each render fills the box
     // with the seed it used, so ticking "use seed" repeats that take.
@@ -709,6 +753,21 @@ int YueyUI::layoutContent(int width)
     }
 
     area.removeFromTop(6);
+    useLoraToggle.setBounds(area.removeFromTop(28).removeFromLeft(92));
+    if (loraApplies())
+    {
+        // The same rows carey shows under its toggle: a label column, then the control.
+        area.removeFromTop(2);
+        auto choiceRow = area.removeFromTop(28);
+        loraLabel.setBounds(choiceRow.removeFromLeft(92));
+        loraComboBox.setBounds(choiceRow.reduced(2));
+        area.removeFromTop(2);
+        auto strengthRow = area.removeFromTop(26);
+        loraStrengthLabel.setBounds(strengthRow.removeFromLeft(92));
+        loraStrengthSlider.setBounds(strengthRow.reduced(0, 2));
+    }
+
+    area.removeFromTop(4);
     auto seedRow = area.removeFromTop(28);
     useSeedToggle.setBounds(seedRow.removeFromLeft(92));
     seedRow.removeFromLeft(4);
@@ -845,10 +904,102 @@ void YueyUI::updateSubTabState()
     actionButton.setEnabled(!generating
         && (create ? canCreate : remix ? canRemix : canContinue));
     updateLengthState();
+    updateLoraState();
     updateInstrumentalState();
     updateSourceState();
     resized();
     repaint();
+}
+
+bool YueyUI::loraApplies() const
+{
+    const bool audioContinuation = currentSubTab == SubTab::Continue
+        && continuationMethod == ContinuationMethod::Audio && !midiActive();
+    return getUseLora() && !audioContinuation;
+}
+
+// Audio continuation decodes real-audio tokens with its own adapter and
+// cannot take a style, so the toggle stays but says why it does nothing
+// there. The choice and its strength show only while a style applies.
+void YueyUI::updateLoraState()
+{
+    const bool hasLoras = !loraOptionValues.isEmpty();
+    const bool audioContinuation = currentSubTab == SubTab::Continue
+        && continuationMethod == ContinuationMethod::Audio && !midiActive();
+    useLoraToggle.setEnabled(hasLoras && !audioContinuation);
+    useLoraToggle.setTooltip(!hasLoras
+        ? "no trained yuey styles on this backend; train one in gary4local"
+        : audioContinuation
+            ? "audio continuation can't use a trained style; continue from the score instead"
+            : "render with a style trained in gary4local; its training prompts feed the dice");
+    loraComboBox.setEnabled(hasLoras && !audioContinuation);
+    const bool applies = loraApplies();
+    loraLabel.setVisible(applies);
+    loraComboBox.setVisible(applies);
+    loraStrengthLabel.setVisible(applies);
+    loraStrengthSlider.setVisible(applies);
+}
+
+bool YueyUI::loraForcesInstrumental() const
+{
+    if (!loraApplies())
+        return false;
+    const int index = loraComboBox.getSelectedId() - 1;
+    return index < 0 || index >= loraOptionForcesInstrumental.size() || loraOptionForcesInstrumental[index];
+}
+
+void YueyUI::setAvailableLoras(const juce::StringArray& names, const juce::StringArray& labels,
+                               const juce::Array<bool>& forcesInstrumental)
+{
+    const auto previous = getSelectedLora();
+    const bool wasOn = useLoraToggle.getToggleState();
+    loraOptionValues.clear();
+    loraOptionForcesInstrumental.clear();
+    loraComboBox.clear(juce::dontSendNotification);
+    for (int i = 0; i < names.size(); ++i)
+    {
+        loraOptionValues.add(names[i]);
+        loraOptionForcesInstrumental.add(i < forcesInstrumental.size() ? forcesInstrumental[i] : true);
+        const auto label = labels[i].trim();
+        loraComboBox.addItem(label.isNotEmpty() ? label : names[i], i + 1);
+    }
+    const bool hasLoras = !loraOptionValues.isEmpty();
+    loraComboBox.setTextWhenNothingSelected(hasLoras ? "select lora..." : "no loras available");
+    if (hasLoras)
+    {
+        const int index = loraOptionValues.indexOf(previous, true);
+        loraComboBox.setSelectedId(index >= 0 ? index + 1 : 1, juce::dontSendNotification);
+    }
+    // Not ticked over an empty list; the editor keeps the intent and sets it
+    // again when a backend lists styles.
+    useLoraToggle.setToggleState(wasOn && hasLoras, juce::dontSendNotification);
+    updateLoraState();
+    updateInstrumentalState();
+}
+
+void YueyUI::setUseLora(bool enabled)
+{
+    useLoraToggle.setToggleState(enabled && !loraOptionValues.isEmpty(), juce::dontSendNotification);
+    updateLoraState();
+    updateInstrumentalState();
+}
+
+juce::String YueyUI::getSelectedLora() const
+{
+    const int index = loraComboBox.getSelectedId() - 1;
+    return index >= 0 && index < loraOptionValues.size() ? loraOptionValues[index] : juce::String();
+}
+
+void YueyUI::setSelectedLora(const juce::String& name)
+{
+    const int index = loraOptionValues.indexOf(name.trim(), true);
+    if (index >= 0)
+        loraComboBox.setSelectedId(index + 1, juce::dontSendNotification);
+}
+
+void YueyUI::setLoraStrength(double strength)
+{
+    loraStrengthSlider.setValue(juce::jlimit(0.0, 1.0, strength), juce::dontSendNotification);
 }
 
 void YueyUI::updateLengthState()
@@ -883,9 +1034,20 @@ void YueyUI::updateLengthState()
 
 void YueyUI::updateInstrumentalState()
 {
-    const bool instrumental = currentSubTab == SubTab::Create ? createInstrumental : remixInstrumental;
+    // A style trained on the instrumental companion is instrumental: the
+    // backend refuses lyrics with one and forces the instrumental path. Show
+    // that rather than let the toggle say something that will not happen.
+    // Their own pick stays underneath. A style trained without the companion
+    // takes ordinary requests, so the toggle stays theirs.
+    const bool styleForcesInstrumental = loraForcesInstrumental();
+    const bool instrumental = styleForcesInstrumental
+        || (currentSubTab == SubTab::Create ? createInstrumental : remixInstrumental);
     lyricsButton.setVisible(!instrumental);
     instrumentalToggle.setToggleState(instrumental, juce::dontSendNotification);
+    instrumentalToggle.setEnabled(!styleForcesInstrumental);
+    instrumentalToggle.setTooltip(styleForcesInstrumental
+        ? "this style was trained on the instrumental companion; turn off use lora to sing"
+        : "best-effort no-vocal conditioning");
 
     // The backend forces a full chord-annotated transcription whenever the
     // instrumental adapter is loaded, because that is what the adapter was

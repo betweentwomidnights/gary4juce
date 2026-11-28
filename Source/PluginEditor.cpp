@@ -234,6 +234,9 @@ juce::String Gary4juceAudioProcessorEditor::serializePersistentState() const
     state->setProperty("yueyContinueFixedBars", currentYueyContinueFixedBars);
     state->setProperty("yueyContinueBars", currentYueyContinueBars);
     state->setProperty("yueyTranscriptionMode", currentYueyTranscriptionMode);
+    state->setProperty("yueyUseLora", currentYueyUseLora);
+    state->setProperty("yueyLora", currentYueyLora);
+    state->setProperty("yueyLoraStrength", currentYueyLoraStrength);
 
     state->setProperty("dariusState",
         dariusUI != nullptr ? dariusUI->serializeState() : pendingDariusState);
@@ -506,6 +509,10 @@ void Gary4juceAudioProcessorEditor::restorePersistentState(const juce::String& j
     currentYueyContinueBars = readInt("yueyContinueBars", currentYueyContinueBars);
     currentYueyTranscriptionMode = readString(
         "yueyTranscriptionMode", currentYueyTranscriptionMode);
+    currentYueyUseLora = readBool("yueyUseLora", currentYueyUseLora);
+    currentYueyLora = readString("yueyLora", currentYueyLora);
+    currentYueyLoraStrength = juce::jlimit(0.0, 1.0,
+        readDouble("yueyLoraStrength", currentYueyLoraStrength));
     pendingDariusState = readString("dariusState", pendingDariusState);
 
     DBG("Restored versioned editor state");
@@ -696,6 +703,7 @@ void Gary4juceAudioProcessorEditor::applyProcessorStateToEditor()
         yueyUI->setAudioSourceRecording(transformRecording);
         yueyUI->setMidiSourceSelected(currentYueyMidiSelected);
         restoreYueyMidi();
+        syncYueyStyleUi();
     }
 
     if (foundationUI != nullptr)
@@ -1779,6 +1787,14 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
         loadYueyMidiFile(lane, file);
     };
     yueyUI->onMidiCleared = [this](YueyUI::MidiLane lane) { clearYueyMidi(lane); };
+    yueyUI->onLoraChanged = [this]()
+    {
+        if (!yueyUI) return;
+        currentYueyUseLora = yueyUI->getUseLora();
+        if (yueyUI->getSelectedLora().isNotEmpty())
+            currentYueyLora = yueyUI->getSelectedLora();
+        currentYueyLoraStrength = yueyUI->getLoraStrength();
+    };
     yueyUI->onDice = [this](YueyUI::SubTab tab) { rollYueyDicePrompt(tab); };
     yueyUI->onCreate = [this]() { sendToYuey(); };
     yueyUI->onRemix = [this]() { sendToYuey(); };
@@ -1804,6 +1820,7 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
     yueyUI->setAudioSourceRecording(transformRecording);
     yueyUI->setMidiSourceSelected(currentYueyMidiSelected);
     restoreYueyMidi();
+    syncYueyStyleUi();
     updateYueyEnablementSnapshot();
 
     // ========== FOUNDATION CONTROLS SETUP ==========
@@ -2579,6 +2596,8 @@ void Gary4juceAudioProcessorEditor::switchToTab(ModelTab tab)
             yueyUI->setAudioSourceRecording(transformRecording);
             if (!juce::JUCEApplicationBase::isStandaloneApp() && audioProcessor.getCurrentBPM() > 0.0)
                 yueyUI->setBpm(audioProcessor.getCurrentBPM());
+            // Opening the tab is when a style trained since is looked for.
+            refreshYueyStyles(true);
             updateYueyEnablementSnapshot();
         }
     }
