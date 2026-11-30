@@ -642,6 +642,12 @@ private:
     bool currentYueyUseLora = false;
     juce::String currentYueyLora;
     double currentYueyLoraStrength = 1.0;
+    YueyUI::Sampling currentYueySampling;
+    juce::String currentYueySamplingProfile = "default";
+    bool currentYueyAdvancedOpen = false;
+    // The sampling fields moved off yue2-server's defaults; the score
+    // planner's only when yuey writes the score.
+    void addYueySampling(juce::DynamicObject& payload, bool planning) const;
     void refreshYueyStyles(bool force);
     void syncYueyStyleUi();
     // The style the next job carries, or null. scoreRender is the score

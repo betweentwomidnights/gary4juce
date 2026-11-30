@@ -3,6 +3,8 @@
 
 #include "YueyUI.h"
 
+#include <cmath>
+
 namespace
 {
 // Every key surface in the plugin names pitches with sharps. Saved sessions and
@@ -284,6 +286,7 @@ YueyUI::YueyUI()
         // It decides whether length is a choice at all, so the row has to be
         // rebuilt rather than merely restyled.
         updateLengthState();
+        updateAdvancedState();
         resized();
         if (onPlanningChanged) onPlanningChanged();
     };
@@ -547,6 +550,82 @@ YueyUI::YueyUI()
     lastSeedLabel.setJustificationType(juce::Justification::centredRight);
     addToContent(lastSeedLabel);
 
+    // Advanced sampling, as carey folds its own away. A profile sets every
+    // slider; moving one makes the profile "custom".
+    advancedToggle.setButtonText(juce::String::fromUTF8("advanced \xe2\x96\xb6"));
+    advancedToggle.setButtonStyle(CustomButton::ButtonStyle::Inactive);
+    advancedToggle.setTooltip("show/hide how yuey samples each render");
+    advancedToggle.onClick = [this]()
+    {
+        setAdvancedOpen(!advancedOpen);
+        if (onSamplingChanged) onSamplingChanged();
+    };
+    addToContent(advancedToggle);
+
+    styleLabel(samplingProfileLabel, "profile");
+    addToContent(samplingProfileLabel);
+    samplingProfileComboBox.addItem("yuey default", 1);
+    samplingProfileComboBox.addItem("balanced", 2);
+    samplingProfileComboBox.addItem("focused", 3);
+    samplingProfileComboBox.addItem("exploratory", 4);
+    samplingProfileComboBox.addItem("custom", 5);
+    samplingProfileComboBox.setItemEnabled(5, false);
+    samplingProfileComboBox.setTooltip("yuey default is the server's own sampling. balanced, focused and exploratory "
+                                       "are profiles a YuE2 LoRA author tested, with 100 decoder steps");
+    samplingProfileComboBox.onChange = [this]()
+    {
+        static const char* const profiles[] = { "default", "balanced", "focused", "exploratory" };
+        const int id = samplingProfileComboBox.getSelectedId();
+        if (id >= 1 && id <= 4)
+            setSampling(samplingPreset(profiles[id - 1]), profiles[id - 1]);
+        if (onSamplingChanged) onSamplingChanged();
+    };
+    addToContent(samplingProfileComboBox);
+
+    const auto setupRow = [this](SamplingRow& row, const juce::String& name, const juce::String& tip,
+                                 double minimum, double maximum, double step, int decimals)
+    {
+        styleLabel(row.label, name);
+        row.label.setTooltip(tip);
+        addToContent(row.label);
+        row.slider.setRange(minimum, maximum, step);
+        row.slider.setNumDecimalPlacesToDisplay(decimals);
+        row.slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 50, 20);
+        row.slider.setTooltip(tip);
+        row.slider.onValueChange = [this]() { samplingEdited(); };
+        addToContent(row.slider);
+    };
+    setupRow(temperatureRow, "temperature",
+             "how adventurous each sound token is: lower is safer and steadier, higher is wilder",
+             0.5, 1.3, 0.01, 2);
+    setupRow(topPRow, "top-p",
+             "samples only from the likeliest tokens that cover this share of the probability", 0.8, 1.0, 0.005, 3);
+    setupRow(topKRow, "top-k", "the most candidate tokens considered at each step", 20.0, 250.0, 5.0, 0);
+    setupRow(repetitionRow, "repetition",
+             "repetition penalty: discourages repeating recent tokens; too high and the groove can fall apart",
+             1.0, 1.4, 0.01, 2);
+    setupRow(odeStepsRow, "decoder steps",
+             "audio decoder steps: more is cleaner but slower; decoding time grows with the steps", 16.0, 128.0, 4.0, 0);
+    setupRow(guidanceRow, "cfg",
+             "classifier-free guidance: 1 is off. higher follows the prompt more strongly, but samples twice, "
+             "roughly doubling the time before decoding", 1.0, 2.5, 0.05, 2);
+
+    styleLabel(scorePlanningLabel, "score planning");
+    scorePlanningLabel.setTooltip("how freely yuey composes the score when it writes one: lower is tidier and more "
+                                  "conventional, higher brings more surprising harmony and form");
+    addToContent(scorePlanningLabel);
+    setupRow(scoreTemperatureRow, "temperature",
+             "the score planner's temperature: lower is tidier and more conventional, higher more surprising",
+             0.5, 1.1, 0.01, 2);
+    setupRow(scoreTopPRow, "top-p", "the score planner's top-p", 0.8, 1.0, 0.005, 3);
+    setupRow(scoreTopKRow, "top-k", "the score planner's top-k", 10.0, 80.0, 1.0, 0);
+    samplingProfileComboBox.setComponentID("yuey-sampling-profile");
+    temperatureRow.slider.setComponentID("yuey-temperature");
+    odeStepsRow.slider.setComponentID("yuey-ode-steps");
+    scorePlanningLabel.setComponentID("yuey-score-planning");
+    scoreTopKRow.slider.setComponentID("yuey-score-top-k");
+    setSampling(Sampling{}, "default");
+
     styleLabel(infoLabel, "create plans a score; remix and continue begin with SheetSage2 transcription", 10.0f);
     infoLabel.setJustificationType(juce::Justification::centred);
     addToContent(infoLabel);
@@ -774,6 +853,32 @@ int YueyUI::layoutContent(int width)
     seedEditor.setBounds(seedRow.removeFromLeft(120).reduced(0, 2));
     lastSeedLabel.setBounds(seedRow.reduced(4, 0));
 
+    area.removeFromTop(4);
+    advancedToggle.setBounds(area.removeFromTop(26).removeFromLeft(120).reduced(0, 1));
+    if (advancedOpen)
+    {
+        area.removeFromTop(2);
+        auto profileRow = area.removeFromTop(28);
+        samplingProfileLabel.setBounds(profileRow.removeFromLeft(92));
+        samplingProfileComboBox.setBounds(profileRow.reduced(2));
+        const auto layoutRow = [&area](SamplingRow& row)
+        {
+            area.removeFromTop(2);
+            auto bounds = area.removeFromTop(26);
+            row.label.setBounds(bounds.removeFromLeft(92));
+            row.slider.setBounds(bounds.reduced(0, 2));
+        };
+        for (auto* row : { &temperatureRow, &topPRow, &topKRow, &repetitionRow, &odeStepsRow, &guidanceRow })
+            layoutRow(*row);
+        if (scorePlanningApplies())
+        {
+            area.removeFromTop(6);
+            scorePlanningLabel.setBounds(area.removeFromTop(16));
+            for (auto* row : { &scoreTemperatureRow, &scoreTopPRow, &scoreTopKRow })
+                layoutRow(*row);
+        }
+    }
+
     area.removeFromTop(8);
     actionButton.setBounds(area.removeFromTop(36).reduced(2));
     infoLabel.setBounds(area.removeFromTop(28));
@@ -907,6 +1012,7 @@ void YueyUI::updateSubTabState()
     updateLoraState();
     updateInstrumentalState();
     updateSourceState();
+    updateAdvancedState();
     resized();
     repaint();
 }
@@ -1180,6 +1286,132 @@ void YueyUI::setCreateLetYueyPlan(bool enabled)
 {
     createLetYueyPlan = enabled;
     letYueyPlanToggle.setToggleState(enabled, juce::dontSendNotification);
+    updateAdvancedState();
+}
+
+YueyUI::Sampling YueyUI::samplingPreset(const juce::String& profile)
+{
+    Sampling sampling;
+    const auto tested = [&sampling](double temperature, double topP, int topK, double repetition)
+    {
+        sampling.temperature = temperature;
+        sampling.topP = topP;
+        sampling.topK = topK;
+        sampling.repetitionPenalty = repetition;
+        sampling.odeSteps = 100;
+        sampling.scoreTemperature = 0.8;
+        sampling.scoreTopP = 0.925;
+        sampling.scoreTopK = 40;
+    };
+    if (profile == "balanced")
+        tested(0.88, 0.96, 115, 1.20);
+    else if (profile == "focused")
+        tested(0.82, 0.94, 100, 1.24);
+    else if (profile == "exploratory")
+        tested(0.94, 0.975, 130, 1.18);
+    return sampling;
+}
+
+bool YueyUI::sameSampling(const Sampling& a, const Sampling& b)
+{
+    const auto near = [](double x, double y) { return std::abs(x - y) < 1.0e-6; };
+    return near(a.temperature, b.temperature) && near(a.topP, b.topP) && a.topK == b.topK
+        && near(a.repetitionPenalty, b.repetitionPenalty) && a.odeSteps == b.odeSteps
+        && near(a.guidance, b.guidance) && near(a.scoreTemperature, b.scoreTemperature)
+        && near(a.scoreTopP, b.scoreTopP) && a.scoreTopK == b.scoreTopK;
+}
+
+YueyUI::Sampling YueyUI::getSampling() const
+{
+    Sampling sampling;
+    sampling.temperature = temperatureRow.slider.getValue();
+    sampling.topP = topPRow.slider.getValue();
+    sampling.topK = juce::roundToInt(topKRow.slider.getValue());
+    sampling.repetitionPenalty = repetitionRow.slider.getValue();
+    sampling.odeSteps = juce::roundToInt(odeStepsRow.slider.getValue());
+    sampling.guidance = guidanceRow.slider.getValue();
+    sampling.scoreTemperature = scoreTemperatureRow.slider.getValue();
+    sampling.scoreTopP = scoreTopPRow.slider.getValue();
+    sampling.scoreTopK = juce::roundToInt(scoreTopKRow.slider.getValue());
+    return sampling;
+}
+
+juce::String YueyUI::getSamplingProfile() const
+{
+    switch (samplingProfileComboBox.getSelectedId())
+    {
+        case 2: return "balanced";
+        case 3: return "focused";
+        case 4: return "exploratory";
+        case 5: return "custom";
+        default: return "default";
+    }
+}
+
+void YueyUI::setSampling(const Sampling& sampling, const juce::String& profile)
+{
+    applyingSampling = true;
+    temperatureRow.slider.setValue(sampling.temperature, juce::dontSendNotification);
+    topPRow.slider.setValue(sampling.topP, juce::dontSendNotification);
+    topKRow.slider.setValue(sampling.topK, juce::dontSendNotification);
+    repetitionRow.slider.setValue(sampling.repetitionPenalty, juce::dontSendNotification);
+    odeStepsRow.slider.setValue(sampling.odeSteps, juce::dontSendNotification);
+    guidanceRow.slider.setValue(sampling.guidance, juce::dontSendNotification);
+    scoreTemperatureRow.slider.setValue(sampling.scoreTemperature, juce::dontSendNotification);
+    scoreTopPRow.slider.setValue(sampling.scoreTopP, juce::dontSendNotification);
+    scoreTopKRow.slider.setValue(sampling.scoreTopK, juce::dontSendNotification);
+    const int id = profile == "balanced" ? 2 : profile == "focused" ? 3 : profile == "exploratory" ? 4
+        : profile == "custom" ? 5 : 1;
+    samplingProfileComboBox.setSelectedId(id, juce::dontSendNotification);
+    applyingSampling = false;
+}
+
+void YueyUI::samplingEdited()
+{
+    if (applyingSampling)
+        return;
+    // Back on a profile's values reads as that profile again.
+    const auto current = getSampling();
+    int id = 5;
+    static const char* const profiles[] = { "default", "balanced", "focused", "exploratory" };
+    for (int index = 0; index < 4; ++index)
+        if (sameSampling(current, samplingPreset(profiles[index])))
+            id = index + 1;
+    samplingProfileComboBox.setSelectedId(id, juce::dontSendNotification);
+    if (onSamplingChanged) onSamplingChanged();
+}
+
+void YueyUI::setAdvancedOpen(bool open)
+{
+    advancedOpen = open;
+    advancedToggle.setButtonText(open ? juce::String::fromUTF8("advanced \xe2\x96\xbc")
+                                      : juce::String::fromUTF8("advanced \xe2\x96\xb6"));
+    updateAdvancedState();
+    resized();
+}
+
+bool YueyUI::scorePlanningApplies() const
+{
+    return (currentSubTab == SubTab::Create && createLetYueyPlan)
+        || (currentSubTab == SubTab::Continue && continuationMethod == ContinuationMethod::Score);
+}
+
+void YueyUI::updateAdvancedState()
+{
+    samplingProfileLabel.setVisible(advancedOpen);
+    samplingProfileComboBox.setVisible(advancedOpen);
+    for (auto* row : { &temperatureRow, &topPRow, &topKRow, &repetitionRow, &odeStepsRow, &guidanceRow })
+    {
+        row->label.setVisible(advancedOpen);
+        row->slider.setVisible(advancedOpen);
+    }
+    const bool score = advancedOpen && scorePlanningApplies();
+    scorePlanningLabel.setVisible(score);
+    for (auto* row : { &scoreTemperatureRow, &scoreTopPRow, &scoreTopKRow })
+    {
+        row->label.setVisible(score);
+        row->slider.setVisible(score);
+    }
 }
 
 void YueyUI::setRemixInstrumental(bool enabled)
