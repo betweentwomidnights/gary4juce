@@ -8,6 +8,7 @@
 #include "../../Source/Components/Yuey/YueyUI.h"
 #include "../../Source/Components/Yuey/YueyStylePrompts.h"
 
+#include <cmath>
 #include <iostream>
 
 namespace
@@ -31,6 +32,82 @@ void diceCases()
     check(yueyStyleDicePrompt("keygen chiptune, 8-bit", "") == "keygen chiptune, 8-bit", "no trigger leaves imports alone");
     check(yueyStyleDicePrompt("  billie.  ", "billie").isEmpty(), "a caption of only the trigger rolls nothing");
     check(yueyStyleDicePrompt("billie", "billie").isEmpty(), "the bare trigger rolls nothing");
+}
+
+// Advanced sampling: profiles set every slider, a moved slider makes the
+// profile custom, and the score planner's rows show only while yuey writes
+// the score.
+void samplingCases(const juce::File& folder)
+{
+    YueyUI ui;
+    ui.setIsStandalone(true);
+    ui.setAudioSourceAvailability(true, true);
+    ui.setCreatePrompt("dark pop, close vocal");
+    std::function<juce::Component*(juce::Component&, const juce::String&)> find =
+        [&](juce::Component& parent, const juce::String& id) -> juce::Component*
+    {
+        for (auto* child : parent.getChildren())
+        {
+            if (child->getComponentID() == id) return child;
+            if (auto* found = find(*child, id)) return found;
+        }
+        return nullptr;
+    };
+    auto* profile = dynamic_cast<juce::ComboBox*>(find(ui, "yuey-sampling-profile"));
+    auto* temperature = dynamic_cast<juce::Slider*>(find(ui, "yuey-temperature"));
+    auto* steps = dynamic_cast<juce::Slider*>(find(ui, "yuey-ode-steps"));
+    auto* scoreLabel = find(ui, "yuey-score-planning");
+    auto* scoreTopK = dynamic_cast<juce::Slider*>(find(ui, "yuey-score-top-k"));
+    check(profile && temperature && steps && scoreLabel && scoreTopK, "the sampling controls exist");
+    if (!profile || !temperature || !steps || !scoreLabel || !scoreTopK) return;
+    int notified = 0;
+    ui.onSamplingChanged = [&] { ++notified; };
+
+    check(ui.getSamplingProfile() == "default", "the profile starts on yuey's defaults");
+    check(YueyUI::sameSampling(ui.getSampling(), YueyUI::Sampling{}), "the sliders start on the server's defaults");
+    check(!ui.getAdvancedOpen() && !temperature->isVisible() && !profile->isVisible(), "advanced starts folded away");
+
+    ui.setAdvancedOpen(true);
+    check(temperature->isVisible() && profile->isVisible(), "opening advanced shows the sampling rows");
+    ui.setCurrentSubTab(YueyUI::SubTab::Create);
+    ui.setCreateLetYueyPlan(false);
+    check(!ui.scorePlanningApplies() && !scoreLabel->isVisible(), "no score planning while we write the score");
+    ui.setCreateLetYueyPlan(true);
+    check(ui.scorePlanningApplies() && scoreLabel->isVisible() && scoreTopK->isVisible(),
+          "letting yuey plan shows the score planner's rows");
+    snapshot(ui, folder, "sampling-1-create-plan", 400, 900);
+    ui.setCurrentSubTab(YueyUI::SubTab::Remix);
+    check(!ui.scorePlanningApplies() && !scoreLabel->isVisible(), "remix renders a transcribed score, so no planning");
+    ui.setCurrentSubTab(YueyUI::SubTab::Continue);
+    ui.setContinuationMethod(YueyUI::ContinuationMethod::Score);
+    check(ui.scorePlanningApplies() && scoreLabel->isVisible(), "score continuation plans its new bars");
+    ui.setContinuationMethod(YueyUI::ContinuationMethod::Audio);
+    check(!ui.scorePlanningApplies(), "audio continuation has no score planning rows");
+    ui.setCurrentSubTab(YueyUI::SubTab::Create);
+
+    profile->setSelectedId(2, juce::sendNotificationSync);
+    const auto balanced = ui.getSampling();
+    check(ui.getSamplingProfile() == "balanced" && notified > 0, "choosing a profile reports it");
+    check(std::abs(balanced.temperature - 0.88) < 1e-6 && std::abs(balanced.topP - 0.96) < 1e-6
+          && balanced.topK == 115 && std::abs(balanced.repetitionPenalty - 1.2) < 1e-6,
+          "balanced is the card's 0.88 / 0.96 / 115 / 1.20");
+    check(balanced.odeSteps == 100 && std::abs(balanced.scoreTemperature - 0.8) < 1e-6
+          && std::abs(balanced.scoreTopP - 0.925) < 1e-6 && balanced.scoreTopK == 40,
+          "the tested profiles use 100 decoder steps and score sampling 0.8 / 0.925 / 40");
+    const auto exploratory = YueyUI::samplingPreset("exploratory");
+    check(std::abs(exploratory.topP - 0.975) < 1e-6 && exploratory.topK == 130,
+          "exploratory's 0.975 and 130 land on the sliders' steps");
+
+    temperature->setValue(0.9, juce::sendNotificationSync);
+    check(ui.getSamplingProfile() == "custom", "moving a slider makes the profile custom");
+    temperature->setValue(0.88, juce::sendNotificationSync);
+    check(ui.getSamplingProfile() == "balanced", "moving it back finds the profile again");
+
+    ui.setSampling(YueyUI::samplingPreset("focused"), "focused");
+    check(ui.getSamplingProfile() == "focused" && std::abs(temperature->getValue() - 0.82) < 1e-6,
+          "a restored profile and its values show as they were saved");
+    ui.setAdvancedOpen(false);
+    check(!temperature->isVisible() && !scoreLabel->isVisible(), "folding advanced hides every row");
 }
 
 void tempoCases(YueyUI& ui, const juce::File& folder)
@@ -313,6 +390,7 @@ int main(int argc, char** argv)
     layoutCases(folder);
     loraCases(folder);
     diceCases();
+    samplingCases(folder);
     std::cout << checks << " UI checks, " << failures << " failed\n";
     return failures == 0 ? 0 : 1;
 }
