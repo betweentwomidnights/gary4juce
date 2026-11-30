@@ -95,6 +95,35 @@ public:
     // A style applies and it needs an instrumental request.
     bool loraForcesInstrumental() const;
 
+    // How yuey samples every render. The defaults are yue2-server's own; the
+    // editor sends only values moved off them, so the server keeps its say on
+    // the rest (its guidance differs by mode, for one).
+    struct Sampling
+    {
+        double temperature = 1.0;
+        double topP = 0.95;
+        int topK = 100;
+        double repetitionPenalty = 1.2;
+        int odeSteps = 32;
+        double guidance = 1.0;
+        // The score planner's own sampler, used only while yuey writes the score.
+        double scoreTemperature = 0.7;
+        double scoreTopP = 0.9;
+        int scoreTopK = 30;
+    };
+    // "default" is the server's; "balanced", "focused" and "exploratory" are a
+    // YuE2 LoRA author's tested profiles (sv-billie); "custom" is anything else.
+    static Sampling samplingPreset(const juce::String& profile);
+    static bool sameSampling(const Sampling& a, const Sampling& b);
+    Sampling getSampling() const;
+    juce::String getSamplingProfile() const;
+    void setSampling(const Sampling& sampling, const juce::String& profile);
+    bool getAdvancedOpen() const { return advancedOpen; }
+    void setAdvancedOpen(bool open);
+    // Yuey writes the score itself: create with "let yuey plan", or a score
+    // continuation. Only then does the score planner's sampling apply.
+    bool scorePlanningApplies() const;
+
     bool getCreateFixedBars() const { return createFixedBars; }
     int getCreateBars() const;
     void setCreateLength(bool fixedBars, int bars);
@@ -145,6 +174,7 @@ public:
     std::function<void(MidiLane)> onMidiCleared;
     std::function<void()> onPlanningChanged;
     std::function<void()> onLoraChanged;  // toggle, choice or strength
+    std::function<void()> onSamplingChanged;  // a profile, a slider or the advanced toggle
     // Which tab asked. The editor owns the pool and the prompt fields, so it
     // decides what a roll means; this only reports that one happened.
     std::function<void(SubTab)> onDice;
@@ -167,6 +197,8 @@ private:
     void updateLengthState();
     void updateInstrumentalState();
     void updateLoraState();
+    void updateAdvancedState();
+    void samplingEdited();
     void updateSourceState();
     // The midi slots show on remix and continue while "midi" is the source; create is unchanged.
     bool midiActive() const { return midiSourceSelected && currentSubTab != SubTab::Create; }
@@ -268,6 +300,22 @@ private:
     CustomSlider loraStrengthSlider;
     juce::StringArray loraOptionValues;
     juce::Array<bool> loraOptionForcesInstrumental;
+
+    // Advanced sampling, shared by every render, collapsed by default.
+    CustomButton advancedToggle;
+    bool advancedOpen = false;
+    juce::Label samplingProfileLabel;
+    CustomComboBox samplingProfileComboBox;
+    struct SamplingRow
+    {
+        juce::Label label;
+        CustomSlider slider;
+    };
+    SamplingRow temperatureRow, topPRow, topKRow, repetitionRow, odeStepsRow, guidanceRow;
+    juce::Label scorePlanningLabel;
+    SamplingRow scoreTemperatureRow, scoreTopPRow, scoreTopKRow;
+    // While a profile is being applied, slider changes aren't the user's.
+    bool applyingSampling = false;
 
     // Shared by all three sub-tabs: a seed means the same thing to each.
     juce::ToggleButton useSeedToggle;

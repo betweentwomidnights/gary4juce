@@ -237,6 +237,17 @@ juce::String Gary4juceAudioProcessorEditor::serializePersistentState() const
     state->setProperty("yueyUseLora", currentYueyUseLora);
     state->setProperty("yueyLora", currentYueyLora);
     state->setProperty("yueyLoraStrength", currentYueyLoraStrength);
+    state->setProperty("yueySamplingProfile", currentYueySamplingProfile);
+    state->setProperty("yueyAdvancedOpen", currentYueyAdvancedOpen);
+    state->setProperty("yueyTemperature", currentYueySampling.temperature);
+    state->setProperty("yueyTopP", currentYueySampling.topP);
+    state->setProperty("yueyTopK", currentYueySampling.topK);
+    state->setProperty("yueyRepetitionPenalty", currentYueySampling.repetitionPenalty);
+    state->setProperty("yueyOdeSteps", currentYueySampling.odeSteps);
+    state->setProperty("yueyGuidance", currentYueySampling.guidance);
+    state->setProperty("yueyScoreTemperature", currentYueySampling.scoreTemperature);
+    state->setProperty("yueyScoreTopP", currentYueySampling.scoreTopP);
+    state->setProperty("yueyScoreTopK", currentYueySampling.scoreTopK);
 
     state->setProperty("dariusState",
         dariusUI != nullptr ? dariusUI->serializeState() : pendingDariusState);
@@ -513,6 +524,19 @@ void Gary4juceAudioProcessorEditor::restorePersistentState(const juce::String& j
     currentYueyLora = readString("yueyLora", currentYueyLora);
     currentYueyLoraStrength = juce::jlimit(0.0, 1.0,
         readDouble("yueyLoraStrength", currentYueyLoraStrength));
+    // Kept to the sliders' ranges, so a saved value always shows as itself.
+    currentYueySamplingProfile = readString("yueySamplingProfile", currentYueySamplingProfile);
+    currentYueyAdvancedOpen = readBool("yueyAdvancedOpen", currentYueyAdvancedOpen);
+    auto& sampling = currentYueySampling;
+    sampling.temperature = juce::jlimit(0.5, 1.3, readDouble("yueyTemperature", sampling.temperature));
+    sampling.topP = juce::jlimit(0.8, 1.0, readDouble("yueyTopP", sampling.topP));
+    sampling.topK = juce::jlimit(20, 250, readInt("yueyTopK", sampling.topK));
+    sampling.repetitionPenalty = juce::jlimit(1.0, 1.4, readDouble("yueyRepetitionPenalty", sampling.repetitionPenalty));
+    sampling.odeSteps = juce::jlimit(16, 128, readInt("yueyOdeSteps", sampling.odeSteps));
+    sampling.guidance = juce::jlimit(1.0, 2.5, readDouble("yueyGuidance", sampling.guidance));
+    sampling.scoreTemperature = juce::jlimit(0.5, 1.1, readDouble("yueyScoreTemperature", sampling.scoreTemperature));
+    sampling.scoreTopP = juce::jlimit(0.8, 1.0, readDouble("yueyScoreTopP", sampling.scoreTopP));
+    sampling.scoreTopK = juce::jlimit(10, 80, readInt("yueyScoreTopK", sampling.scoreTopK));
     pendingDariusState = readString("dariusState", pendingDariusState);
 
     DBG("Restored versioned editor state");
@@ -697,6 +721,8 @@ void Gary4juceAudioProcessorEditor::applyProcessorStateToEditor()
         yueyUI->setMeter(currentYueyMeter);
         yueyUI->setLastSeed(currentYueyLastSeed);
         yueyUI->setSeedState(currentYueyUseSeed, currentYueySeedText);
+        yueyUI->setSampling(currentYueySampling, currentYueySamplingProfile);
+        yueyUI->setAdvancedOpen(currentYueyAdvancedOpen);
         yueyUI->setCreateLength(currentYueyFixedBars, currentYueyBars);
         yueyUI->setContinueLength(currentYueyContinueFixedBars, currentYueyContinueBars);
         yueyUI->setTranscriptionMode(currentYueyTranscriptionMode);
@@ -1795,6 +1821,13 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
             currentYueyLora = yueyUI->getSelectedLora();
         currentYueyLoraStrength = yueyUI->getLoraStrength();
     };
+    yueyUI->onSamplingChanged = [this]()
+    {
+        if (!yueyUI) return;
+        currentYueySampling = yueyUI->getSampling();
+        currentYueySamplingProfile = yueyUI->getSamplingProfile();
+        currentYueyAdvancedOpen = yueyUI->getAdvancedOpen();
+    };
     yueyUI->onDice = [this](YueyUI::SubTab tab) { rollYueyDicePrompt(tab); };
     yueyUI->onCreate = [this]() { sendToYuey(); };
     yueyUI->onRemix = [this]() { sendToYuey(); };
@@ -1814,6 +1847,8 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
     yueyUI->setMeter(currentYueyMeter);
     yueyUI->setLastSeed(currentYueyLastSeed);
     yueyUI->setSeedState(currentYueyUseSeed, currentYueySeedText);
+    yueyUI->setSampling(currentYueySampling, currentYueySamplingProfile);
+    yueyUI->setAdvancedOpen(currentYueyAdvancedOpen);
     yueyUI->setCreateLength(currentYueyFixedBars, currentYueyBars);
     yueyUI->setContinueLength(currentYueyContinueFixedBars, currentYueyContinueBars);
     yueyUI->setTranscriptionMode(currentYueyTranscriptionMode);

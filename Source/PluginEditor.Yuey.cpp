@@ -478,6 +478,7 @@ void Gary4juceAudioProcessorEditor::sendToYuey()
         }
         payload->setProperty("seed", yueyUI != nullptr ? yueyUI->getSeed() : -1);
         addYueyStyle(*payload);
+        addYueySampling(*payload, currentYueyLetYueyPlan);
 
         submitYueyJson("/generate", juce::JSON::toString(juce::var(payload.get())),
                         ActiveOp::YueyGenerate, "creating with yuey");
@@ -548,6 +549,7 @@ void Gary4juceAudioProcessorEditor::sendToYuey()
         ? currentYueyContinueBars : 0);
     payload->setProperty("use_continuation_adapter", true);
     payload->setProperty("seed", yueyUI != nullptr ? yueyUI->getSeed() : -1);
+    addYueySampling(*payload, false);
     submitYueyJson("/continue", juce::JSON::toString(juce::var(payload.get())),
                     ActiveOp::YueyContinue, "continuing from source audio");
 }
@@ -590,6 +592,7 @@ void Gary4juceAudioProcessorEditor::continueYueyFromTranscription(const juce::St
     }
     payload->setProperty("seed", yueyUI != nullptr ? yueyUI->getSeed() : -1);
     addYueyStyle(*payload);
+    addYueySampling(*payload, true);
 
     if (adoptPlan)
         applyYueyPlanMetadata(renderAbc);
@@ -613,6 +616,7 @@ void Gary4juceAudioProcessorEditor::remixYueyFromTranscription(const juce::Strin
     payload->setProperty("symbolic_mode", currentYueyTranscriptionMode == "full" ? "full" : "melody");
     payload->setProperty("seed", yueyUI != nullptr ? yueyUI->getSeed() : -1);
     addYueyStyle(*payload);
+    addYueySampling(*payload, false);
     applyYueyPlanMetadata(renderAbc);
     submitYueyJson("/generate", juce::JSON::toString(juce::var(payload.get())),
                   ActiveOp::YueyRemix, "remixing from transcribed score");
@@ -798,6 +802,7 @@ void Gary4juceAudioProcessorEditor::sendYueyMidi(bool remixing)
     payload->setProperty("symbolic_mode", symbolicMode);
     payload->setProperty("seed", yueyUI != nullptr ? yueyUI->getSeed() : -1);
     addYueyStyle(*payload);
+    addYueySampling(*payload, false);
     submitYueyJson("/generate", juce::JSON::toString(juce::var(payload.get())),
                    ActiveOp::YueyRemix, "rendering your midi");
 }
@@ -1349,6 +1354,29 @@ const Gary4juceAudioProcessorEditor::YueyStyle* Gary4juceAudioProcessorEditor::a
 // and makes the job instrumental with a full score; it refuses lyrics with
 // one, so none are sent. A style trained without the companion rides on the
 // job as the user set it up, lyrics and instrumental toggle included.
+void Gary4juceAudioProcessorEditor::addYueySampling(juce::DynamicObject& payload, bool planning) const
+{
+    // Only what was moved off yue2-server's defaults, so it keeps its own say
+    // on the rest: its guidance differs by mode, for one. A server without
+    // the score fields ignores them.
+    const YueyUI::Sampling defaults;
+    const auto& sampling = currentYueySampling;
+    const auto moved = [](double value, double fallback) { return std::abs(value - fallback) > 1.0e-6; };
+    if (moved(sampling.temperature, defaults.temperature)) payload.setProperty("temperature", sampling.temperature);
+    if (moved(sampling.topP, defaults.topP)) payload.setProperty("top_p", sampling.topP);
+    if (sampling.topK != defaults.topK) payload.setProperty("top_k", sampling.topK);
+    if (moved(sampling.repetitionPenalty, defaults.repetitionPenalty))
+        payload.setProperty("repetition_penalty", sampling.repetitionPenalty);
+    if (sampling.odeSteps != defaults.odeSteps) payload.setProperty("ode_steps", sampling.odeSteps);
+    if (moved(sampling.guidance, defaults.guidance)) payload.setProperty("guidance_scale", sampling.guidance);
+    if (!planning)
+        return;
+    if (moved(sampling.scoreTemperature, defaults.scoreTemperature))
+        payload.setProperty("abc_temperature", sampling.scoreTemperature);
+    if (moved(sampling.scoreTopP, defaults.scoreTopP)) payload.setProperty("abc_top_p", sampling.scoreTopP);
+    if (sampling.scoreTopK != defaults.scoreTopK) payload.setProperty("abc_top_k", sampling.scoreTopK);
+}
+
 void Gary4juceAudioProcessorEditor::addYueyStyle(juce::DynamicObject& payload, bool scoreRender) const
 {
     const auto* style = activeYueyStyle(scoreRender);
@@ -2586,6 +2614,7 @@ void Gary4juceAudioProcessorEditor::renderYueyScore(const juce::String& abc, boo
     payload->setProperty("seed", yueyUI != nullptr ? yueyUI->getSeed() : -1);
     // A score render is a create-style job whichever sub-tab is showing.
     addYueyStyle(*payload, true);
+    addYueySampling(*payload, false);
 
     submitYueyJson("/generate", juce::JSON::toString(juce::var(payload.get())),
                    ActiveOp::YueyGenerate, "rendering the edited score");
