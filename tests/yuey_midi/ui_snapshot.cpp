@@ -6,6 +6,7 @@
 // midi states are where the new slots appear. Usage: ui_snapshot.exe OUTPUT_FOLDER
 
 #include "../../Source/Components/Yuey/YueyUI.h"
+#include "../../Source/Components/Yuey/YueyStylePrompts.h"
 
 #include <iostream>
 
@@ -17,6 +18,19 @@ void check(bool condition, const char* message)
 {
     ++checks;
     if (!condition) { ++failures; std::cout << "FAIL: " << message << "\n"; }
+}
+
+// A style's dice roll its style alone: the trigger, and the boilerplate
+// styles before v0.3.6 trained with, come off the front of each caption.
+void diceCases()
+{
+    check(yueyStyleDicePrompt("billie. lo-fi hip hop.", "billie") == "lo-fi hip hop.", "trigger dropped");
+    check(yueyStyleDicePrompt("Billie. lo-fi hip hop.", "billie") == "lo-fi hip hop.", "trigger dropped whatever its case");
+    check(yueyStyleDicePrompt("kev. Instrumental music. Breakbeat.", "kev") == "Breakbeat.", "old boilerplate dropped");
+    check(yueyStyleDicePrompt("kevlar tones, acid house.", "kev") == "kevlar tones, acid house.", "a longer word is not the trigger");
+    check(yueyStyleDicePrompt("keygen chiptune, 8-bit", "") == "keygen chiptune, 8-bit", "no trigger leaves imports alone");
+    check(yueyStyleDicePrompt("  billie.  ", "billie").isEmpty(), "a caption of only the trigger rolls nothing");
+    check(yueyStyleDicePrompt("billie", "billie").isEmpty(), "the bare trigger rolls nothing");
 }
 
 void tempoCases(YueyUI& ui, const juce::File& folder)
@@ -298,6 +312,7 @@ int main(int argc, char** argv)
     tempoCases(ui, folder);
     layoutCases(folder);
     loraCases(folder);
+    diceCases();
     std::cout << checks << " UI checks, " << failures << " failed\n";
     return failures == 0 ? 0 : 1;
 }

@@ -4,6 +4,7 @@
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "Yuey/YueyScoreTempo.h"
+#include "Components/Yuey/YueyStylePrompts.h"
 
 namespace
 {
@@ -1291,10 +1292,13 @@ void Gary4juceAudioProcessorEditor::refreshYueyStyles(bool force)
                         if (const auto* fields = training.getDynamicObject())
                             style.requiresCompanion = !fields->hasProperty("companion")
                                 || !fields->getProperty("companion").isVoid();
+                        // The dice roll the style alone: its trigger is the
+                        // user's to type.
+                        const auto trigger = training.getProperty("trigger", {}).toString();
                         if (const auto* prompts = training.getProperty("prompts", {}).getArray())
                             for (const auto& prompt : *prompts)
-                                if (prompt.toString().trim().isNotEmpty())
-                                    style.prompts.addIfNotAlreadyThere(prompt.toString().trim());
+                                if (const auto dice = yueyStyleDicePrompt(prompt.toString(), trigger); dice.isNotEmpty())
+                                    style.prompts.addIfNotAlreadyThere(dice);
                         styles.push_back(std::move(style));
                     }
                 }
@@ -1385,7 +1389,7 @@ juce::String Gary4juceAudioProcessorEditor::pickYueyDicePrompt(bool instrumental
                                                                const juce::String& current,
                                                                juce::String& problem)
 {
-    // A style rolls from the captions it was trained on, which carry its
+    // A style rolls from the captions it was trained on, without its
     // trigger; one published without any falls back to the backend's pool,
     // instrumental when the style forces an instrumental request.
     const auto* style = activeYueyStyle();
