@@ -3,6 +3,49 @@
 release history for gary4juce. the README keeps the current release notes near
 the top so it does not turn into a museum hallway.
 
+## v5.0.9 - 12/01
+
+yuey takes LoRAs. a `use lora` toggle in the yuey tab, shared by create, remix
+and continue the way the prompt and seed are, opens a dropdown of the styles
+gary4local has trained or imported, with a strength slider. the list comes from
+yuey's own `/loras` and shows only styles: yuey's built-in instrumental and
+real-audio adapters stay hidden. audio continuation can't take a style, so the
+toggle greys out there. a style trained on top of yuey's instrumental adapter
+makes the job instrumental and locks the instrumental toggle, because yuey
+refuses lyrics with it. any other style leaves lyrics to you.
+
+the dice roll a style's own prompts, without its trigger word. training puts the
+trigger at the front of every caption, and the dice used to roll those captions
+as they were, so `billie. lo-fi hip hop.` landed in the prompt field. now they
+roll `lo-fi hip hop.`. the trigger stays yours to type, and typing it pulls the
+style out further when you want that. gary never adds it for you. older styles
+whose captions also carry "Instrumental music." lose that too. the trigger only
+comes off as a whole word at the start, so a style triggered by `kev` leaves
+"kevlar tones" alone.
+
+the yuey tab has an advanced fold, like carey's, with yuey's sampling settings:
+temperature, top-p, top-k, repetition, decoder steps and cfg, plus the score
+planner's own temperature, top-p and top-k while yuey writes the score, which is
+create with `let yuey plan` and score continuation. `yuey default` is the
+server's own sampling. balanced, focused and exploratory are the three profiles
+the sv-billie YuE2 LoRA's card recommends, and they use its 100 decoder steps
+against yuey's 32, so they take longer. moving a slider makes the profile
+`custom`. gary only sends the settings you moved, so yuey keeps its own defaults
+for the rest, including the guidance it uses when there's no score. the score
+settings need the yuey in gary4local v0.7.8; an older one ignores them and
+plans as before. every setting, and whether the fold is open, is saved with the
+session.
+
+the built-in stem separator moves to stems.cpp v0.1.9 on every platform, from
+v0.1.5 on Windows and macOS and v0.1.7 on Linux, and gary settings > stem
+separator offers the update. separation itself didn't change: the same models
+and the same C ABI on a newer ggml. on Windows the runtime now carries its own
+Visual C++ runtime. on macOS it ships precompiled Metal libraries beside
+`libstems.dylib`, so Metal no longer compiles its shaders every time the runtime
+starts, which on an M4 MacBook Air was most of a cold start.
+
+pair it with gary4local v0.7.8, which trains yuey styles and imports them.
+
 ## v5.0.8 - 11/25
 
 `gary4local host...` takes an optional pairing token. headless gary4local can

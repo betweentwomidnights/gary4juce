@@ -66,21 +66,24 @@ Put it on your master, press play, record some audio, and start iterating.
 
 ## latest update
 
-### v5.0.8 - 11/25
+### upcoming v5.0.9 - 12/01
 
-**pair gary with headless gary4local over your network.** type `listen on` in
-headless Gary, then enter the address and pairing token it prints in
-`gary4local host...`. every service goes through that one port, so you don't
-need Tailscale or an SSH tunnel on a trusted network. paste the address with
-its `:8020`; gary takes it as printed. without a token nothing changes.
+**yuey takes LoRAs.** tick `use lora` in the yuey tab to pick a style gary4local
+has trained or imported, with its own strength. the dice roll the style's
+prompts without its trigger word; type the trigger yourself when you want the
+style pulled out further. a style trained on yuey's instrumental adapter makes
+the job instrumental.
 
-yuey checks a source's length before uploading it. continuing an output that's
-already a couple of minutes long gets a popup saying what to crop, instead of
-rendering for ten minutes. when yuey refuses a request, gary shows yuey's
-reason instead of an HTTP code.
+yuey has an advanced fold, like carey's: temperature, top-p, top-k, repetition,
+decoder steps and cfg, plus the score planner's sampling when yuey writes the
+score. the balanced, focused and exploratory profiles come from the sv-billie
+LoRA's card and use 100 decoder steps, so they take longer than yuey's default.
 
-pair every platform with
-[gary4local v0.7.7](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.7).
+the stem separator moves to stems.cpp v0.1.9. gary settings > stem separator
+offers the update. separation is unchanged, and on macOS it starts faster.
+
+pair every platform with gary4local v0.7.8, which trains and imports yuey
+styles.
 
 older release notes now live in [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
