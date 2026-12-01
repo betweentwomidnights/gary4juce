@@ -72,41 +72,42 @@ namespace stems
         {
             RuntimeRelease r;
 #if JUCE_WINDOWS
-            r.tag = "v0.1.5";
-            r.downloadBaseUrl = "https://github.com/betweentwomidnights/stems.cpp/releases/download/v0.1.5/";
+            r.tag = "v0.1.9";
+            r.downloadBaseUrl = "https://github.com/betweentwomidnights/stems.cpp/releases/download/v0.1.9/";
             r.packages = {
-                { "stems-v0.1.5-windows-x64-core.zip",
-                  "784b1c40b5facf34fe16590b5e0180e770d65c9bcdb4ff8d014f4bb439ac79da", 3785297 },
-                { "stems-v0.1.5-windows-x64-vulkan.zip",
-                  "acf010832f462f8cee8e09f36a215820b9a5abd0995e4399f9c77753bdef98b8", 15608309 },
+                { "stems-v0.1.9-windows-x64-core.zip",
+                  "8ff6cd5c6ef53b08a367eef4f6388f40ea13b1b51124d299e89da91013f747f4", 4532625 },
+                { "stems-v0.1.9-windows-x64-vulkan.zip",
+                  "1812d821c3eb525fbc3b364912098459564201b27b5c175692320a51b19e6713", 12477415 },
             };
 #elif JUCE_MAC
             // One universal zip: a signed, notarized libstems.dylib with ggml linked in. Metal on
-            // Apple Silicon; the CPU (AVX2) on Intel.
-            r.tag = "v0.1.5";
-            r.downloadBaseUrl = "https://github.com/betweentwomidnights/stems.cpp/releases/download/v0.1.5/";
+            // Apple Silicon; the CPU (AVX2) on Intel. The precompiled .metallib files beside the
+            // dylib must stay there, which extracting the whole zip does.
+            r.tag = "v0.1.9";
+            r.downloadBaseUrl = "https://github.com/betweentwomidnights/stems.cpp/releases/download/v0.1.9/";
             r.packages = {
-                { "stems-v0.1.5-macos-universal.zip",
-                  "0876b0328936aede3c5eb2dd65ec9005862b856e6447ace15f3b652728c78071", 6536039 },
+                { "stems-v0.1.9-macos-universal.zip",
+                  "61d97ad2147e71f9d1dafa10eb13014915356459508cf70b2b5e1f3c894ff790", 18087441 },
             };
 #elif JUCE_LINUX && (defined(__x86_64__) || defined(__aarch64__))
             // Flat core + Vulkan archives, with private ggml libraries beside libstems.so.
             // Ubuntu 24.04 builds: GLIBC >= 2.38 and GLIBCXX >= 3.4.32.
-            r.tag = "v0.1.7";
-            r.downloadBaseUrl = "https://github.com/betweentwomidnights/stems.cpp/releases/download/v0.1.7/";
+            r.tag = "v0.1.9";
+            r.downloadBaseUrl = "https://github.com/betweentwomidnights/stems.cpp/releases/download/v0.1.9/";
  #if defined(__aarch64__)
             r.packages = {
-                { "stems-v0.1.7-linux-arm64-core.zip",
-                  "06dca839ceed827ac17504bf817660a608ab73d933467fe45794768748b86d3b", 5307821 },
-                { "stems-v0.1.7-linux-arm64-vulkan.zip",
-                  "cda24d7e0b2e8dd38f9636d90121f519a0779474218c311306e9d39757ec4c94", 10463457 },
+                { "stems-v0.1.9-linux-arm64-core.zip",
+                  "e08e66e64cf7cd787b3e70444d8c6bb8ef4dc7d2ec324c55844b5032afd04cef", 5309712 },
+                { "stems-v0.1.9-linux-arm64-vulkan.zip",
+                  "571ac951abde1ca010900cea5446a4285782bf625078fa74e325b88cc982c3b4", 10463457 },
             };
  #else
             r.packages = {
-                { "stems-v0.1.7-linux-x64-core.zip",
-                  "fb13d07ab721548a1e62623970782d365a9ecb3f54f2b1f55f5883543a776243", 9024783 },
-                { "stems-v0.1.7-linux-x64-vulkan.zip",
-                  "e6b44024cd3db825d907eb2a629d3853e500348158adcf9f5a45dd4674d5a4bd", 10482892 },
+                { "stems-v0.1.9-linux-x64-core.zip",
+                  "48c4309a9a876a9bab4300d5c5827536f115359746988466522941258d254b1b", 9026683 },
+                { "stems-v0.1.9-linux-x64-vulkan.zip",
+                  "47108b6b70bd2e0c79febc2d446312da23fe84163c278049ffd335d600ba33af", 10482892 },
             };
  #endif
 #endif

@@ -49,9 +49,9 @@ jobs:
           fixtures="$PWD/build-linux-release/stems-fixtures"
           mkdir -p "$fixtures"
           for part in core vulkan; do
-            file="stems-v0.1.7-linux-${{ matrix.arch }}-$part.zip"
+            file="stems-v0.1.9-linux-${{ matrix.arch }}-$part.zip"
             curl -fL --retry 3 --connect-timeout 15 --max-time 180 -o "$fixtures/$file" \
-              "https://github.com/betweentwomidnights/stems.cpp/releases/download/v0.1.7/$file"
+              "https://github.com/betweentwomidnights/stems.cpp/releases/download/v0.1.9/$file"
           done
           model="uvr_denoise_lite-4M-v1.0-F32.gguf"
           curl -fL --retry 3 --connect-timeout 15 --max-time 180 -o "$fixtures/$model" \

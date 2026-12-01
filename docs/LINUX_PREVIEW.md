@@ -37,7 +37,7 @@ callback; Windows and macOS keep their existing drag policy. The **copy** button
 DAW's browser or file manager when direct plugin dragging is unavailable.
 It uses the selected WAV/FLAC and generation-details settings.
 
-Built-in stem separation downloads the pinned stems.cpp v0.1.7 core and Vulkan
+Built-in stem separation downloads the pinned stems.cpp v0.1.9 core and Vulkan
 packages for x64 or ARM64 from **gary settings > stem separator**. Models are
 separate downloads in the same panel. Separation runs inside gary4juce; it does
 not need gary4local or Python. The CPU works without a GPU. Vulkan acceleration
