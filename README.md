@@ -15,7 +15,7 @@ https://thepatch.gumroad.com/l/gary4juce
 
 **Linux preview:**
 
-- [gary4juce v5.0.8-linux-preview.1 (x64 + ARM64 VST3 + standalone)](https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.0.8-linux-preview.1)
+- [gary4juce v5.0.9-linux-preview.1 (x64 + ARM64 VST3 + standalone)](https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.0.9-linux-preview.1)
 
 **recommended local companions:**
 

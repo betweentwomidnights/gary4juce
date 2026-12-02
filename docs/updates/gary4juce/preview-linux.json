@@ -1,43 +1,43 @@
 {
   "channel": "preview-linux",
-  "latest_version": "5.0.8-linux-preview.1",
-  "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.0.8-linux-preview.1",
+  "latest_version": "5.0.9-linux-preview.1",
+  "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.0.9-linux-preview.1",
   "sha256": null,
-  "published_at": "2026-11-26T06:56:55Z",
+  "published_at": "2026-12-02T00:35:08Z",
   "notes": [
-    "Pair with headless gary4local over your network: enter the address and pairing token from its listen on command in gary4local host.",
-    "Yuey checks a source's length before uploading, and says what to crop instead of rendering one too long to continue.",
-    "When yuey refuses a request, gary shows yuey's reason instead of an HTTP code.",
-    "Pair with gary4local v0.7.7. Choose your CPU architecture and close your DAW before replacing plugin files."
+    "Yuey takes LoRAs: tick use lora to pick a style trained or imported in gary4local v0.7.8.",
+    "The dice roll a style's prompts without its trigger word.",
+    "Yuey has an advanced fold with its sampling settings and three profiles.",
+    "The stem separator moves to stems.cpp v0.1.9. Pair with gary4local v0.7.8. Choose your CPU architecture and close your DAW before replacing plugin files."
   ],
   "artifacts": [
     {
-      "filename": "gary4juce-v5.0.8-linux-preview.1-arm64-standalone.zip",
+      "filename": "gary4juce-v5.0.9-linux-preview.1-arm64-standalone.zip",
       "architecture": "arm64",
       "format": "standalone",
-      "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/download/v5.0.8-linux-preview.1/gary4juce-v5.0.8-linux-preview.1-arm64-standalone.zip",
-      "sha256": "f127073927dfa5670476118c8d99985fddfc2ebabd2be750bdb4f00182b5af45"
+      "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/download/v5.0.9-linux-preview.1/gary4juce-v5.0.9-linux-preview.1-arm64-standalone.zip",
+      "sha256": "eb230e3cbc92a0fa6114ee528f5839ee76cfc31845dfda82f235d1f0a549fd3a"
     },
     {
-      "filename": "gary4juce-v5.0.8-linux-preview.1-arm64-vst3.zip",
+      "filename": "gary4juce-v5.0.9-linux-preview.1-arm64-vst3.zip",
       "architecture": "arm64",
       "format": "vst3",
-      "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/download/v5.0.8-linux-preview.1/gary4juce-v5.0.8-linux-preview.1-arm64-vst3.zip",
-      "sha256": "2f8f0bea52cc4f4205ac2b9a0e7040bee291539a3bcaa6a46687b3cfda3cde56"
+      "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/download/v5.0.9-linux-preview.1/gary4juce-v5.0.9-linux-preview.1-arm64-vst3.zip",
+      "sha256": "5f4a1006ef3b6f69735cc5c8c660b33f743268bfc4c9df282f34e46e021ac8dc"
     },
     {
-      "filename": "gary4juce-v5.0.8-linux-preview.1-x64-standalone.zip",
+      "filename": "gary4juce-v5.0.9-linux-preview.1-x64-standalone.zip",
       "architecture": "x64",
       "format": "standalone",
-      "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/download/v5.0.8-linux-preview.1/gary4juce-v5.0.8-linux-preview.1-x64-standalone.zip",
-      "sha256": "34cffb52044681437b6015b0fbea6e290cd6449cc4c5e9efac1162830af2676a"
+      "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/download/v5.0.9-linux-preview.1/gary4juce-v5.0.9-linux-preview.1-x64-standalone.zip",
+      "sha256": "81caab0ae89e2997ac81e118b0278c5cca0bf2b83a1fb0d64aedc7596c431d28"
     },
     {
-      "filename": "gary4juce-v5.0.8-linux-preview.1-x64-vst3.zip",
+      "filename": "gary4juce-v5.0.9-linux-preview.1-x64-vst3.zip",
       "architecture": "x64",
       "format": "vst3",
-      "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/download/v5.0.8-linux-preview.1/gary4juce-v5.0.8-linux-preview.1-x64-vst3.zip",
-      "sha256": "8ef9de96748a94b0b3245cd19bfc45acdafcfb7683899680eec80db8b2df1185"
+      "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/download/v5.0.9-linux-preview.1/gary4juce-v5.0.9-linux-preview.1-x64-vst3.zip",
+      "sha256": "f732131a9be00f65d415746ea946ea4b0d3131ad61857619cb3bd10fe596cef4"
     }
   ]
 }
