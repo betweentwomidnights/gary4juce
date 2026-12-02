@@ -10,7 +10,7 @@ https://thepatch.gumroad.com/l/gary4juce
 
 **latest stable releases:**
 
-- [gary4juce v5.0.8 (windows VST3 + standalone)](https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.0.8)
+- [gary4juce v5.0.9 (windows VST3 + standalone)](https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.0.9)
 - [gary4juce v5.0.9-mac (macOS AU/VST3 + standalone)](https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.0.9-mac)
 
 **Linux preview:**
@@ -19,8 +19,8 @@ https://thepatch.gumroad.com/l/gary4juce
 
 **recommended local companions:**
 
-- windows: [gary4local v0.7.7](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.7)
-- Linux (preview): [gary4local v0.7.7 (amd64 + arm64 .deb, or the headless console)](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.7)
+- windows: [gary4local v0.7.8](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.8)
+- Linux (preview): [gary4local v0.7.8 (amd64 + arm64 .deb, or the headless console)](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.8)
 - macOS (Apple Silicon): [gary4local v0.7.8](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.8)
 
 the old MLX/Swift gary4local-mac is retired. its last update,
@@ -66,7 +66,7 @@ Put it on your master, press play, record some audio, and start iterating.
 
 ## latest update
 
-### upcoming v5.0.9 - 12/01
+### v5.0.9 - 12/01
 
 **yuey takes LoRAs.** tick `use lora` in the yuey tab to pick a style gary4local
 has trained or imported, with its own strength. the dice roll the style's
@@ -82,8 +82,9 @@ LoRA's card and use 100 decoder steps, so they take longer than yuey's default.
 the stem separator moves to stems.cpp v0.1.9. gary settings > stem separator
 offers the update. separation is unchanged, and on macOS it starts faster.
 
-pair every platform with gary4local v0.7.8, which trains and imports yuey
-styles.
+pair every platform with
+[gary4local v0.7.8](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.8),
+which trains and imports yuey styles.
 
 older release notes now live in [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
@@ -94,6 +95,7 @@ older release notes now live in [docs/CHANGELOG.md](docs/CHANGELOG.md).
 - [x] bring local yuey to macOS (gary4local mac v0.4.0)
 - [x] unify gary4local into one cross-platform app ([gary4local v0.7.6](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.6))
 - [x] introduce optional lightweight native stem separator
+- [x] pick yuey LoRAs trained or imported in gary4local (v5.0.9, with gary4local v0.7.8). it works, but we're still not happy with the LoRAs we've trained for this model
 
 ---
 
@@ -134,7 +136,7 @@ and documented the exact Windows alpha environment here:
 
 ### linux (preview)
 
-both gary4juce and [gary4local v0.7.7](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.7)
+both gary4juce and [gary4local v0.7.8](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.8)
 have Ubuntu 24.04 builds for x64 PCs and ARM64 systems such as DGX Spark.
 choose the architecture that matches your machine.
 
@@ -144,7 +146,7 @@ the whole `gary4juce-standalone` folder and run `./gary4juce` inside it.
 
 for local generation, install the matching gary4local `.deb` and a Vulkan
 runtime through its UI, then download the models you want. see the
-[gary4local Linux install guide](https://github.com/betweentwomidnights/gary-localhost-installer/blob/v0.7.7/docs/linux-desktop.md).
+[gary4local Linux install guide](https://github.com/betweentwomidnights/gary-localhost-installer/blob/v0.7.8/docs/linux-desktop.md).
 GPU drivers, models and backend runtimes are separate downloads.
 
 Linux remains a preview. the gary4local arm64 build has been tested end to end

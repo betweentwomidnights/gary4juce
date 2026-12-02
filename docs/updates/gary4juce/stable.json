@@ -1,13 +1,13 @@
 {
   "channel": "stable",
-  "latest_version": "5.0.8",
-  "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.0.8",
-  "sha256": "d8ae0aa01e4a0a19119938d9c6242269f910292a398100eb23675413c822f22d",
-  "published_at": "2026-11-26T06:49:22Z",
+  "latest_version": "5.0.9",
+  "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.0.9",
+  "sha256": "dbf0fa5edd7302bbda9a57352a756a13f8cc2b0e8ad8ed606c3005957e2f4865",
+  "published_at": "2026-12-02T00:18:41Z",
   "notes": [
-    "Pair with headless gary4local over your network: enter the address and pairing token from its listen on command in gary4local host.",
-    "Yuey checks a source's length before uploading, and says what to crop instead of rendering one too long to continue.",
-    "When yuey refuses a request, gary shows yuey's reason instead of an HTTP code.",
-    "Pair with gary4local v0.7.7. Close your DAW before replacing plugin files."
+    "Yuey takes LoRAs: tick use lora to pick a style trained or imported in gary4local v0.7.8.",
+    "The dice roll a style's prompts without its trigger word.",
+    "Yuey has an advanced fold with its sampling settings and three profiles.",
+    "The stem separator moves to stems.cpp v0.1.9. Pair with gary4local v0.7.8. Close your DAW before replacing plugin files."
   ]
 }
