@@ -1,3 +1,0 @@
-f4214d98260ee352a2c5a0d8dbd4aa4329a6c41eedd43244676b28fa81de128b  gary4juce-v5.0.9-mac-AU.dmg
-f1769fe9edaccee231d9ff75d8bf4b056823139ecb0d2aa9603faec7fe1e6717  gary4juce-v5.0.9-mac-VST3.dmg
-ad623cf606758c42bf929705a9f069b74b71b71226bd632392fbb83b40461fc4  gary4juce-v5.0.9-mac-STANDALONE.dmg

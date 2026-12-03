@@ -370,6 +370,7 @@ The AU, VST3 and standalone DMGs must each contain the `licenses` directory.
 ```bash
 git push origin vX.Y.Z-mac
 gh release create vX.Y.Z-mac gary4juce-vX.Y.Z-mac-{AU,VST3,STANDALONE}.dmg \
+  SHA256SUMS-vX.Y.Z-mac.txt \
   --title "gary4juce vX.Y.Z-mac" --notes-file release-notes-vX.Y.Z-mac.md
 gh release edit vX.Y.Z --latest
 ```
@@ -377,8 +378,9 @@ gh release edit vX.Y.Z --latest
 `gh release create` marks the new `-mac` release as Latest. Move Latest back to
 the Windows release, as the last command does.
 
-Then commit the release notes and `SHA256SUMS-vX.Y.Z-mac.txt` on `main`. Then
-make a separate promote commit on `main` that updates the README's macOS links
+The release notes and `SHA256SUMS-vX.Y.Z-mac.txt` live on the release, not in
+the repo: `.gitignore` keeps them out of `main`. Then make a promote commit on
+`main` that updates the README's macOS links
 and `docs/updates/gary4juce/stable-mac.json`, using the real `published_at`
 from `gh release view vX.Y.Z-mac --json publishedAt`. GitHub Pages serves
 `main`'s `docs/`. Confirm the live feed after the Pages deployment.

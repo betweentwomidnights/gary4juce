@@ -57,6 +57,14 @@ third_party/
 # Local/reference handoff notes
 SA3_API_HANDOFF.md
 kevs_docs_style.md
+/*_HANDOFF.md
+/*_REVIEW.md
+docs/*_REVIEW.md
+docs/CAREY_BACKEND_CONTRACT.md
+
+# Per-release Mac notes and checksums (they go on the GitHub release)
+/release-notes-v*.md
+/SHA256SUMS-v*.txt
 
 # Claude.md (keep this if you want Claude to ignore it)
 CLAUDE.md
