@@ -19,9 +19,9 @@ https://thepatch.gumroad.com/l/gary4juce
 
 **recommended local companions:**
 
-- windows: [gary4local v0.7.8](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.8)
-- Linux (preview): [gary4local v0.7.8 (amd64 + arm64 .deb, or the headless console)](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.8)
-- macOS (Apple Silicon): [gary4local v0.7.8](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.8)
+- windows: [gary4local v0.7.10](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.10)
+- Linux (preview): [gary4local v0.7.10 (amd64 + arm64 .deb)](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.10), or the headless console from [v0.7.8](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.8)
+- macOS (Apple Silicon): [gary4local v0.7.10](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.10)
 
 the old MLX/Swift gary4local-mac is retired. its last update,
 [v0.4.2](https://github.com/betweentwomidnights/gary-localhost-installer-mac/releases/tag/v0.4.2), should still work with v5.0.8
@@ -83,8 +83,10 @@ the stem separator moves to stems.cpp v0.1.9. gary settings > stem separator
 offers the update. separation is unchanged, and on macOS it starts faster.
 
 pair every platform with
-[gary4local v0.7.8](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.8),
-which trains and imports yuey styles.
+[gary4local v0.7.10](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.10),
+which trains and imports yuey styles. it also installs SA3 LoRAs from a
+registry, with their dice prompts, and lets you share your own for others to
+install. refresh the plugin's LoRA menu after installing one.
 
 older release notes now live in [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
@@ -136,7 +138,7 @@ and documented the exact Windows alpha environment here:
 
 ### linux (preview)
 
-both gary4juce and [gary4local v0.7.8](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.8)
+both gary4juce and [gary4local v0.7.10](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.10)
 have Ubuntu 24.04 builds for x64 PCs and ARM64 systems such as DGX Spark.
 choose the architecture that matches your machine.
 
@@ -146,7 +148,7 @@ the whole `gary4juce-standalone` folder and run `./gary4juce` inside it.
 
 for local generation, install the matching gary4local `.deb` and a Vulkan
 runtime through its UI, then download the models you want. see the
-[gary4local Linux install guide](https://github.com/betweentwomidnights/gary-localhost-installer/blob/v0.7.8/docs/linux-desktop.md).
+[gary4local Linux install guide](https://github.com/betweentwomidnights/gary-localhost-installer/blob/v0.7.10/docs/linux-desktop.md).
 GPU drivers, models and backend runtimes are separate downloads.
 
 Linux remains a preview. the gary4local arm64 build has been tested end to end

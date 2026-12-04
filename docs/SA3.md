@@ -168,6 +168,13 @@ tool.
 
 Enable `use lora` to reveal one strength slider per available SA3 LoRA.
 
+On localhost, the LoRAs come from gary4local's SA3 LoRA manager: ones you
+trained or added from a file, and, since gary4local v0.7.9, ones installed with
+**browse the registry**, which brings each LoRA's dice prompts along. Refresh
+the plugin's LoRA menu after installing one. Since v0.7.10 you can also
+**share** your own LoRAs with the registry; each is listened to before it's
+listed.
+
 Behavior:
 
 - Every slider starts at `0`.
