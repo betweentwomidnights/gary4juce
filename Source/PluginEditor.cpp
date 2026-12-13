@@ -17,6 +17,7 @@
 #include "./Utils/MacDockIcon.h"
 #endif
 #include "./Components/Base/CustomComboBox.h"
+#include "Components/Darius/DariusRender.h"
 #include "./Stems/StemsRuntime.h"
 #include <limits>
 
@@ -52,6 +53,7 @@ juce::String Gary4juceAudioProcessorEditor::serializePersistentState() const
     state->setProperty("layoutMode", static_cast<int>(editorLayoutMode));
     state->setProperty("modelTab", static_cast<int>(currentTab));
     state->setProperty("jerrySubTab", static_cast<int>(jerrySubTab));
+    state->setProperty("dariusSubTab", static_cast<int>(dariusSubTab));
     state->setProperty("inputSourceFile", lastDraggedAudioFile.getFullPathName());
     state->setProperty("standaloneBpm", currentStandaloneBpm);
 
@@ -251,6 +253,8 @@ juce::String Gary4juceAudioProcessorEditor::serializePersistentState() const
 
     state->setProperty("dariusState",
         dariusUI != nullptr ? dariusUI->serializeState() : pendingDariusState);
+    state->setProperty("dariusMrt3State",
+        dariusMrt3UI != nullptr ? dariusMrt3UI->serializeState() : pendingDariusMrt3State);
 
     return juce::JSON::toString(juce::var(state.release()), false);
 }
@@ -293,6 +297,8 @@ void Gary4juceAudioProcessorEditor::restorePersistentState(const juce::String& j
         readInt("modelTab", static_cast<int>(ModelTab::Jerry))));
     jerrySubTab = static_cast<JerrySubTab>(juce::jlimit(0, 2,
         readInt("jerrySubTab", static_cast<int>(JerrySubTab::SA3))));
+    dariusSubTab = static_cast<DariusSubTab>(juce::jlimit(0, 1,
+        readInt("dariusSubTab", static_cast<int>(DariusSubTab::MRT3))));
     const auto inputSourcePath = readString("inputSourceFile", {});
     if (inputSourcePath.isNotEmpty())
         lastDraggedAudioFile = juce::File(inputSourcePath);
@@ -538,6 +544,7 @@ void Gary4juceAudioProcessorEditor::restorePersistentState(const juce::String& j
     sampling.scoreTopP = juce::jlimit(0.8, 1.0, readDouble("yueyScoreTopP", sampling.scoreTopP));
     sampling.scoreTopK = juce::jlimit(10, 80, readInt("yueyScoreTopK", sampling.scoreTopK));
     pendingDariusState = readString("dariusState", pendingDariusState);
+    pendingDariusMrt3State = readString("dariusMrt3State", pendingDariusMrt3State);
 
     DBG("Restored versioned editor state");
 }
@@ -640,6 +647,9 @@ void Gary4juceAudioProcessorEditor::applyProcessorStateToEditor()
         terryUI->setLastSeed(currentTerryLastSeed);
         terryUI->setSeedState(currentTerryUseSeed, currentTerrySeedText);
     }
+
+    if (dariusMrt3UI != nullptr)
+        dariusMrt3UI->restoreState(pendingDariusMrt3State);
 
     if (dariusUI != nullptr)
     {
@@ -1013,6 +1023,15 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
     jerrySubTabSAOS.onClick = [this]() { switchJerrySubTab(JerrySubTab::SAOS); };
     addAndMakeVisible(jerrySubTabSAOS);
     jerrySubTabSAOS.setVisible(false);
+
+    dariusSubTabMRT3.setButtonText("MRT3");
+    dariusSubTabMRT3.setTooltip("magenta-realtime 3, run by gary4local");
+    dariusSubTabMRT3.onClick = [this]() { switchDariusSubTab(DariusSubTab::MRT3); };
+    addChildComponent(dariusSubTabMRT3);
+    dariusSubTabMRT1.setButtonText("MRT1");
+    dariusSubTabMRT1.setTooltip("magenta-realtime 1, on a backend you set up");
+    dariusSubTabMRT1.onClick = [this]() { switchDariusSubTab(DariusSubTab::MRT1); };
+    addChildComponent(dariusSubTabMRT1);
 
     jerrySubTabFoundation.setButtonText("foundation-1");
     jerrySubTabFoundation.setButtonStyle(CustomButton::ButtonStyle::Inactive);
@@ -1418,6 +1437,15 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
     updateTerryEnablementSnapshot();
 
     // ========== DARIUS UI ==========
+    dariusMrt3UI = std::make_unique<DariusMrt3UI>();
+    addChildComponent(*dariusMrt3UI);
+    dariusMrt3UI->onAudioSourceChanged = [this](bool useRecording) { setTerryAudioSource(useRecording); };
+    dariusMrt3UI->onGenerate = [this]() { onClickDariusMrt3Generate(); };
+    dariusMrt3UI->onStateChanged = [this]() { persistEditorState(); };
+    dariusMrt3UI->setAudioSourceAvailability(savedSamples > 0, hasOutputAudio);
+    dariusMrt3UI->setAudioSourceRecording(audioProcessor.getTransformRecording());
+    dariusMrt3UI->restoreState(pendingDariusMrt3State);
+
     dariusUI = std::make_unique<DariusUI>();
     addAndMakeVisible(*dariusUI);
 
@@ -2639,14 +2667,7 @@ void Gary4juceAudioProcessorEditor::switchToTab(ModelTab tab)
 
     // Darius controls visibility
     const bool showDarius = (tab == ModelTab::Darius);
-    if (dariusUI)
-    {
-        dariusUI->setVisible(showDarius);
-
-        // Only fetch when showing Darius (avoid needless calls when leaving the tab)
-        if (showDarius)
-            fetchDariusAssetsStatus();
-    }
+    showDariusSubTab(showDarius);
 
     // Jerry sub-tab buttons visibility (only when Jerry main tab is active)
     jerrySubTabSA3.setVisible(showJerry);
@@ -2842,6 +2863,14 @@ void Gary4juceAudioProcessorEditor::timerCallback()
         dariusUI->setSavedRecordingAvailable(savedSamples > 0);
         dariusUI->setOutputAudioAvailable(hasOutputAudio);
         dariusUI->setAudioSourceRecording(audioProcessor.getTransformRecording());
+    }
+    if (dariusMrt3UI)
+    {
+        const bool hostTempo = !juce::JUCEApplicationBase::isStandaloneApp();
+        dariusMrt3UI->setHostTempo(hostTempo ? audioProcessor.getDariusBeatBpm() : 0.0,
+                                   hostTempo ? audioProcessor.getDariusBeatsPerBar() : 0);
+        dariusMrt3UI->setAudioSourceAvailability(savedSamples > 0, hasOutputAudio);
+        dariusMrt3UI->setAudioSourceRecording(audioProcessor.getTransformRecording());
     }
 
     // Foundation BPM sync (plugin mode only)
@@ -4198,8 +4227,20 @@ bool Gary4juceAudioProcessorEditor::saveGeneratedAudio(const juce::String& base6
             return false;
         }
 
-        // Get the decoded data
-        const juce::MemoryBlock& received = outputStream.getMemoryBlock();
+        return saveGeneratedAudio(outputStream.getMemoryBlock(), response, restoredMetadata);
+    }
+    catch (...)
+    {
+        DBG("Exception decoding generated audio");
+        return false;
+    }
+}
+
+bool Gary4juceAudioProcessorEditor::saveGeneratedAudio(const juce::MemoryBlock& received,
+    const juce::var& response, const juce::var& restoredMetadata)
+{
+    try
+    {
         juce::MemoryBlock wavFromFlac;
         const bool isFlac = received.getSize() >= 4 && std::memcmp(received.getData(), "fLaC", 4) == 0;
         if (isFlac && !decodeFlacToWav(received, wavFromFlac))
@@ -6129,6 +6170,70 @@ void Gary4juceAudioProcessorEditor::updateDariusModelControlsEnabled()
     dariusUI->setSelectedCheckpointStep(dariusSelectedStepStr);
 }
 
+void Gary4juceAudioProcessorEditor::switchDariusSubTab(DariusSubTab sub)
+{
+    if (dariusSubTab == sub && currentTab == ModelTab::Darius)
+        return;
+    dariusSubTab = sub;
+    if (currentTab != ModelTab::Darius)
+    {
+        switchToTab(ModelTab::Darius);
+        return;
+    }
+    showDariusSubTab(true);
+    resized();
+    repaint();
+    persistEditorState();
+}
+
+void Gary4juceAudioProcessorEditor::showDariusSubTab(bool showDarius)
+{
+    const bool mrt3 = dariusSubTab == DariusSubTab::MRT3;
+    dariusSubTabMRT3.setVisible(showDarius);
+    dariusSubTabMRT1.setVisible(showDarius);
+    updateDariusSubTabStates();
+    if (dariusMrt3UI)
+    {
+        dariusMrt3UI->setVisibleForTab(showDarius && mrt3);
+        if (showDarius && mrt3)
+            updateDariusMrt3Status();
+    }
+    if (dariusUI)
+    {
+        dariusUI->setVisible(showDarius && !mrt3);
+        // Only fetch when showing MRT1 (avoid needless calls otherwise)
+        if (showDarius && !mrt3)
+            fetchDariusAssetsStatus();
+    }
+}
+
+void Gary4juceAudioProcessorEditor::updateDariusSubTabStates()
+{
+    dariusSubTabMRT3.setButtonStyle(dariusSubTab == DariusSubTab::MRT3
+        ? CustomButton::ButtonStyle::Darius : CustomButton::ButtonStyle::Inactive);
+    dariusSubTabMRT1.setButtonStyle(dariusSubTab == DariusSubTab::MRT1
+        ? CustomButton::ButtonStyle::Darius : CustomButton::ButtonStyle::Inactive);
+    dariusSubTabMRT3.setTooltip(audioProcessor.getIsUsingLocalhost() && !localDariusOnline
+        ? "MRT3 " + getLocalServiceLabel(ServiceType::Darius) + " offline"
+        : juce::String("magenta-realtime 3, run by gary4local"));
+}
+
+void Gary4juceAudioProcessorEditor::updateDariusMrt3Status()
+{
+    if (!dariusMrt3UI)
+        return;
+
+    // MRT3 has no hosted backend: it always runs in gary4local, on this computer
+    // or on the one gary4juce is paired with.
+    const auto location = getLocalServiceLabel(ServiceType::Darius);
+    juce::String problem;
+    if (!audioProcessor.getIsUsingLocalhost())
+        problem = "MRT3 runs in gary4local. switch the backend to local";
+    else if (!localDariusOnline)
+        problem = "start darius in gary4local (" + location + ")";
+    dariusMrt3UI->setServerStatus(problem, location);
+}
+
 
 
 
@@ -6236,6 +6341,93 @@ void Gary4juceAudioProcessorEditor::onClickGenerate()
     updateAllGenerationButtonStates();
 
     postDariusGenerate();
+}
+
+void Gary4juceAudioProcessorEditor::onClickDariusMrt3Generate()
+{
+    if (dariusMrt3Generating || isGenerating || !dariusMrt3UI)
+        return;
+    if (!ensureGaryDataDirectoryAvailable())
+        return;
+    updateDariusMrt3Status();
+    if (!audioProcessor.getIsUsingLocalhost() || !localDariusOnline)
+    {
+        showStatusMessage("start darius in gary4local first");
+        return;
+    }
+
+    const juce::File source(getGenAudioFilePath());
+    if (!source.existsAsFile())
+    {
+        showStatusMessage("no audio to accompany (record or render first)");
+        return;
+    }
+    postDariusAccompaniment(source);
+}
+
+void Gary4juceAudioProcessorEditor::postDariusAccompaniment(const juce::File& source)
+{
+    const auto endpoint = juce::URL(getServiceUrl(ServiceType::Darius, "/render"));
+    const auto request = DariusRender::settings(dariusMrt3UI->getRole(), dariusMrt3UI->getStyles(),
+                                                dariusMrt3UI->getPrimeBars(),
+                                                audioProcessor.getDariusBeatBpm(), audioProcessor.getDariusBeatsPerBar());
+    isGenerating = true;
+    dariusMrt3Generating = true;
+    setActiveOp(ActiveOp::DariusGenerate);
+    generationProgress = 0;
+    targetProgress = 0;
+    lastKnownProgress = 0;
+    smoothProgressAnimation = false;
+    dariusMrt3UI->setGenerating(true);
+    updateAllGenerationButtonStates();
+
+    const auto generationToken = beginGenerationAsyncWork();
+    captureGenerationRequest(generationToken, "darius", "accompaniment", request);
+    const std::weak_ptr<std::atomic<bool>> asyncAlive = editorAsyncAlive;
+    auto* editor = this;
+    juce::Thread::launch([asyncAlive, editor, generationToken, endpoint, source, request]()
+    {
+        DariusRender::Result result;
+        try
+        {
+            result = DariusRender::render(endpoint, source, request);
+        }
+        catch (const std::exception& e)
+        {
+            DBG("Darius render: " + juce::String(e.what()));
+            result.error = "Darius render failed";
+        }
+        juce::MessageManager::callAsync([asyncAlive, editor, generationToken, result = std::move(result)]()
+        {
+            const auto alive = asyncAlive.lock();
+            if (alive == nullptr || !alive->load(std::memory_order_acquire)
+                || !editor->isGenerationAsyncWorkCurrent(generationToken))
+                return;
+
+            if (result.status == 401)
+                editor->reportPairingTokenRejected();
+            auto response = std::make_unique<juce::DynamicObject>();
+            response->setProperty("primed_frames", result.primedFrames);
+            const bool saved = result.error.isEmpty()
+                && editor->saveGeneratedAudio(result.wav, juce::var(response.release()));
+            if (!saved)
+                editor->showStatusMessage(result.error.isNotEmpty() ? result.error : "could not save the Darius WAV");
+            editor->finishDariusAccompaniment(saved);
+        });
+    });
+}
+
+void Gary4juceAudioProcessorEditor::finishDariusAccompaniment(bool success)
+{
+    dariusMrt3Generating = false;
+    if (dariusMrt3UI)
+        dariusMrt3UI->setGenerating(false);
+    isGenerating = false;
+    generationProgress = success ? 100 : 0;
+    setActiveOp(ActiveOp::None);
+    updateAllGenerationButtonStates();
+    resized();
+    repaint();
 }
 
 
@@ -9414,6 +9606,18 @@ void Gary4juceAudioProcessorEditor::layoutModelSection(juce::Rectangle<int> sect
         }
     }
 
+    // Darius sub-tab row, laid out like Jerry's
+    if (currentTab == ModelTab::Darius)
+    {
+        auto subTabRow = tabSectionBounds.removeFromTop(24);
+        auto subArea = subTabRow.reduced(subTabRow.getWidth() / 4, 1);
+        const int btnW = (subArea.getWidth() - 4) / 2;
+        dariusSubTabMRT3.setBounds(subArea.withWidth(btnW));
+        dariusSubTabMRT1.setBounds(subArea.withLeft(subArea.getX() + btnW + 4).withWidth(btnW));
+        dariusSubTabMRT3.toFront(false);
+        dariusSubTabMRT1.toFront(false);
+    }
+
     // Model controls area (below tabs + optional sub-tab row)
     modelControlsArea = tabSectionBounds.reduced(0, 5);
 
@@ -9499,12 +9703,16 @@ void Gary4juceAudioProcessorEditor::layoutModelSection(juce::Rectangle<int> sect
 
     if (dariusUI)
         dariusUI->setBounds(modelControlsArea);
+    if (dariusMrt3UI)
+        dariusMrt3UI->setBounds(modelControlsArea);
 
-    if (helpIcon && currentTab == ModelTab::Darius && dariusUI)
+    if (helpIcon && currentTab == ModelTab::Darius && dariusUI && dariusMrt3UI)
     {
-        auto titleBounds = dariusUI->getTitleBounds().translated(dariusUI->getX(), dariusUI->getY());
+        const bool mrt3 = dariusSubTab == DariusSubTab::MRT3;
+        auto titleBounds = mrt3 ? dariusMrt3UI->getTitleBounds().translated(dariusMrt3UI->getX(), dariusMrt3UI->getY())
+                                : dariusUI->getTitleBounds().translated(dariusUI->getX(), dariusUI->getY());
         juce::Font titleFont(juce::FontOptions(16.0f, juce::Font::bold));
-        const int textWidth = juce::roundToInt(titleFont.getStringWidthFloat("darius (magentaRT)"));
+        const int textWidth = juce::roundToInt(titleFont.getStringWidthFloat(mrt3 ? "darius (MRT3)" : "darius (magentaRT)"));
         auto textStartX = titleBounds.getX() + (titleBounds.getWidth() - textWidth) / 2;
         auto helpBounds = juce::Rectangle<int>(
             textStartX + textWidth + 5,

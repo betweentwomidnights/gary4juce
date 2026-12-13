@@ -33,6 +33,12 @@
               file="Source/Components/Base/CustomTextEditor.h"/>
       </GROUP>
       <GROUP id="{F6C4A86F-6C48-88AF-BC8A-DA05FDE59F7C}" name="Darius">
+        <FILE id="Mr3Ui1" name="DariusMrt3UI.cpp" compile="1" resource="0"
+              file="Source/Components/Darius/DariusMrt3UI.cpp"/>
+        <FILE id="Mr3Ui2" name="DariusMrt3UI.h" compile="0" resource="0"
+              file="Source/Components/Darius/DariusMrt3UI.h"/>
+        <FILE id="Mr3Rnd" name="DariusRender.h" compile="0" resource="0"
+              file="Source/Components/Darius/DariusRender.h"/>
         <FILE id="g0k9NA" name="DariusUI.cpp" compile="1" resource="0" file="Source/Components/Darius/DariusUI.cpp"/>
         <FILE id="YkGkqV" name="DariusUI.h" compile="0" resource="0" file="Source/Components/Darius/DariusUI.h"/>
         <FILE id="z2MVJZ" name="MagentaPrompts.cpp" compile="1" resource="0"
