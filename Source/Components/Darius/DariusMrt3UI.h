@@ -9,6 +9,7 @@
 #include "../Base/CustomComboBox.h"
 #include "../Base/CustomSlider.h"
 #include "../Base/CustomTextEditor.h"
+#include "../../Utils/CustomLookAndFeel.h"
 #include "MagentaPrompts.h"
 
 #include <functional>
@@ -21,6 +22,7 @@ class DariusMrt3UI : public juce::Component
 {
 public:
     DariusMrt3UI();
+    ~DariusMrt3UI() override;
 
     void paint(juce::Graphics&) override;
     void resized() override;
@@ -63,9 +65,15 @@ private:
     void updateSourceButtons();
     void updateEnablement();
     void stateChanged();
+    int layoutContent(int width);
     static void drawDice(juce::Graphics& g, juce::Rectangle<float> bounds, bool hovered, bool pressed);
     static juce::Label& styleLabel(juce::Label& label, const juce::String& text);
 
+    // Title and status stay on top and the generate button stays at the
+    // bottom. Everything between them scrolls when the panel is short.
+    CustomLookAndFeel scrollLookAndFeel;
+    juce::Component content;
+    juce::Viewport viewport;
     juce::Label titleLabel;
     juce::Label statusLabel;
     juce::Label sourceLabel;

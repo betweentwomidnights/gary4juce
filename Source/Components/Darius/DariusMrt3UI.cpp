@@ -8,6 +8,7 @@ namespace
 {
     constexpr int kOuterMargin = 12;
     constexpr int kRowHeight = 24;
+    constexpr int kFooterHeight = 48;
 
     // Labels shown, and the role names the Darius server takes.
     const juce::StringArray roleLabels { "bass", "drums", "other", "bass + drums",
@@ -28,6 +29,12 @@ juce::Label& DariusMrt3UI::styleLabel(juce::Label& label, const juce::String& te
 
 DariusMrt3UI::DariusMrt3UI()
 {
+    viewport.setViewedComponent(&content, false);
+    viewport.setScrollBarsShown(true, false);
+    scrollLookAndFeel.setScrollbarAccentColour(Theme::Colors::Darius);
+    viewport.getVerticalScrollBar().setLookAndFeel(&scrollLookAndFeel);
+    addAndMakeVisible(viewport);
+
     titleLabel.setText("darius (MRT3)", juce::dontSendNotification);
     titleLabel.setFont(juce::FontOptions(16.0f, juce::Font::bold));
     titleLabel.setColour(juce::Label::textColourId, Theme::Colors::TextPrimary);
@@ -38,13 +45,13 @@ DariusMrt3UI::DariusMrt3UI()
     statusLabel.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(statusLabel);
 
-    addAndMakeVisible(styleLabel(sourceLabel, "accompany"));
+    content.addAndMakeVisible(styleLabel(sourceLabel, "accompany"));
     for (auto* button : { &recordingButton, &outputButton })
     {
         button->setRadioGroupId(0x4d5233);
         button->setColour(juce::ToggleButton::textColourId, juce::Colour(0xffcccccc));
         button->setColour(juce::ToggleButton::tickColourId, Theme::Colors::Darius);
-        addAndMakeVisible(*button);
+        content.addAndMakeVisible(*button);
     }
     recordingButton.setButtonText("recording");
     outputButton.setButtonText("output");
@@ -61,26 +68,26 @@ DariusMrt3UI::DariusMrt3UI()
         if (onAudioSourceChanged) onAudioSourceChanged(false);
     };
 
-    addAndMakeVisible(styleLabel(roleLabel, "parts"));
+    content.addAndMakeVisible(styleLabel(roleLabel, "parts"));
     for (int i = 0; i < roleLabels.size(); ++i)
         roleBox.addItem(roleLabels[i], i + 1);
     roleBox.setSelectedId(roleLabels.size(), juce::dontSendNotification);
     roleBox.setTooltip("which parts MRT3 plays along with you");
     roleBox.onChange = [this] { stateChanged(); };
-    addAndMakeVisible(roleBox);
+    content.addAndMakeVisible(roleBox);
 
-    addAndMakeVisible(styleLabel(primingLabel, "priming"));
+    content.addAndMakeVisible(styleLabel(primingLabel, "priming"));
     primingBox.addItem("off", 1);
     primingBox.addItem("1 bar", 2);
     primingBox.addItem("2 bars", 3);
     primingBox.addItem("4 bars", 4);
     primingBox.setSelectedId(3, juce::dontSendNotification);
     primingBox.onChange = [this] { stateChanged(); };
-    addAndMakeVisible(primingBox);
-    addAndMakeVisible(styleLabel(tempoLabel, {}));
+    content.addAndMakeVisible(primingBox);
+    content.addAndMakeVisible(styleLabel(tempoLabel, {}));
     tempoLabel.setJustificationType(juce::Justification::centredRight);
 
-    addAndMakeVisible(styleLabel(stylesLabel, "styles"));
+    content.addAndMakeVisible(styleLabel(stylesLabel, "styles"));
     addStyleButton.setButtonText("+");
     addStyleButton.setButtonStyle(CustomButton::ButtonStyle::Darius);
     addStyleButton.setTooltip("add a style. weights are relative, and empty styles are skipped");
@@ -90,7 +97,7 @@ DariusMrt3UI::DariusMrt3UI()
         resized();
         stateChanged();
     };
-    addAndMakeVisible(addStyleButton);
+    content.addAndMakeVisible(addStyleButton);
     addStyleRow({}, 1.0);
 
     generateButton.setButtonText("generate");
@@ -98,7 +105,7 @@ DariusMrt3UI::DariusMrt3UI()
     generateButton.onClick = [this] { if (onGenerate) onGenerate(); };
     addAndMakeVisible(generateButton);
 
-    addAndMakeVisible(styleLabel(hintLabel,
+    content.addAndMakeVisible(styleLabel(hintLabel,
         "the output lines up with the start of the source. drop it at the same position."));
     hintLabel.setJustificationType(juce::Justification::centred);
     hintLabel.setMinimumHorizontalScale(0.8f);
@@ -108,15 +115,40 @@ DariusMrt3UI::DariusMrt3UI()
     updateEnablement();
 }
 
+DariusMrt3UI::~DariusMrt3UI()
+{
+    viewport.getVerticalScrollBar().setLookAndFeel(nullptr);
+}
+
 void DariusMrt3UI::paint(juce::Graphics&) {}
 
 void DariusMrt3UI::resized()
 {
-    auto area = getLocalBounds().reduced(kOuterMargin, 0);
-    titleBounds = area.removeFromTop(28);
+    auto area = getLocalBounds();
+    titleBounds = area.removeFromTop(28).reduced(kOuterMargin, 0);
     titleLabel.setBounds(titleBounds);
-    statusLabel.setBounds(area.removeFromTop(18));
-    area.removeFromTop(8);
+    statusLabel.setBounds(area.removeFromTop(18).reduced(kOuterMargin, 0));
+    area.removeFromTop(6);
+
+    auto footer = area.removeFromBottom(kFooterHeight);
+    generateButton.setBounds(footer.withSizeKeepingCentre(juce::jmin(220, footer.getWidth() - 2 * kOuterMargin), 36));
+
+    viewport.setBounds(area);
+    // Leave room for the scrollbar only when the controls don't fit.
+    int width = area.getWidth();
+    if (layoutContent(width) > area.getHeight())
+        width -= viewport.getScrollBarThickness();
+    const int height = layoutContent(width);
+    content.setSize(width, height);
+    if (height <= viewport.getHeight())
+        viewport.setViewPosition(0, 0);
+}
+
+int DariusMrt3UI::layoutContent(int width)
+{
+    auto area = juce::Rectangle<int>(0, 0, width, 10000).reduced(kOuterMargin, 0);
+    const int top = area.getY();
+    area.removeFromTop(2);
 
     auto row = area.removeFromTop(kRowHeight);
     sourceLabel.setBounds(row.removeFromLeft(70));
@@ -152,10 +184,10 @@ void DariusMrt3UI::resized()
         area.removeFromTop(6);
     }
 
-    area.removeFromTop(6);
-    generateButton.setBounds(area.removeFromTop(36).withSizeKeepingCentre(juce::jmin(220, area.getWidth()), 36));
-    area.removeFromTop(4);
+    area.removeFromTop(2);
     hintLabel.setBounds(area.removeFromTop(18));
+    area.removeFromTop(4);
+    return area.getY() - top;
 }
 
 void DariusMrt3UI::addStyleRow(const juce::String& text, double weight)
@@ -214,7 +246,7 @@ void DariusMrt3UI::addStyleRow(const juce::String& text, double weight)
 
     for (auto* component : { static_cast<juce::Component*>(row.text.get()), static_cast<juce::Component*>(row.weight.get()),
                              static_cast<juce::Component*>(row.dice.get()), static_cast<juce::Component*>(row.remove.get()) })
-        addAndMakeVisible(component);
+        content.addAndMakeVisible(component);
     styleRows.push_back(std::move(row));
     updateEnablement();
 }
