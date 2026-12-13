@@ -6385,7 +6385,44 @@ void Gary4juceAudioProcessorEditor::postDariusAccompaniment(const juce::File& so
     captureGenerationRequest(generationToken, "darius", "accompaniment", request);
     const std::weak_ptr<std::atomic<bool>> asyncAlive = editorAsyncAlive;
     auto* editor = this;
-    juce::Thread::launch([asyncAlive, editor, generationToken, endpoint, source, request]()
+    const auto rendering = std::make_shared<std::atomic<bool>>(true);
+
+    // /render answers only when it's done. Meanwhile Darius reports the
+    // render's progress in /health, so poll that for the progress bar.
+    const auto health = juce::URL(getServiceUrl(ServiceType::Darius, "/health"));
+    juce::Thread::launch([asyncAlive, editor, generationToken, health, rendering]()
+    {
+        while (rendering->load())
+        {
+            int status = 0;
+            const auto options = juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress)
+                .withConnectionTimeoutMs(2000)
+                .withStatusCode(&status);
+            const auto stream = ServiceRequests::open(health, options);
+            const auto progress = stream != nullptr && status == 200
+                ? juce::JSON::parse(stream->readEntireStreamAsString()).getProperty("progress", {}) : juce::var();
+            if (progress.isObject() && rendering->load())
+            {
+                // 100% waits for the WAV to arrive and be saved.
+                const int percent = juce::jlimit(0, 99, static_cast<int>(progress.getProperty("percent", 0)));
+                juce::MessageManager::callAsync([asyncAlive, editor, generationToken, percent]()
+                {
+                    const auto alive = asyncAlive.lock();
+                    if (alive == nullptr || !alive->load(std::memory_order_acquire)
+                        || !editor->isGenerationAsyncWorkCurrent(generationToken)
+                        || !editor->dariusMrt3Generating || percent <= editor->targetProgress)
+                        return;
+                    editor->lastKnownProgress = editor->generationProgress;
+                    editor->targetProgress = percent;
+                    editor->smoothProgressAnimation = true;
+                });
+            }
+            for (int i = 0; i < 10 && rendering->load(); ++i)
+                juce::Thread::sleep(50);
+        }
+    });
+
+    juce::Thread::launch([asyncAlive, editor, generationToken, endpoint, source, request, rendering]()
     {
         DariusRender::Result result;
         try
@@ -6397,6 +6434,7 @@ void Gary4juceAudioProcessorEditor::postDariusAccompaniment(const juce::File& so
             DBG("Darius render: " + juce::String(e.what()));
             result.error = "Darius render failed";
         }
+        rendering->store(false);
         juce::MessageManager::callAsync([asyncAlive, editor, generationToken, result = std::move(result)]()
         {
             const auto alive = asyncAlive.lock();
