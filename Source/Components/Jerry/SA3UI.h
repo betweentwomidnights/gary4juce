@@ -202,6 +202,7 @@ private:
     void updateSavedLoraSelection(const juce::String& name, double strength);
     void clearLoraRows();
     void updateContentLayout();
+    int layoutContent(int contentWidth);
     void drawDiceIcon(juce::Graphics& g, juce::Rectangle<float> bounds, bool isHovered, bool isPressed);
     void drawPopoutIcon(juce::Graphics& g, juce::Rectangle<float> bounds, bool isHovered, bool isPressed);
     void openPromptPopout(PromptPopoutTarget target,

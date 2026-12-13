@@ -157,6 +157,8 @@
       <FILE id="genMeta" name="GenerationMetadata.h" compile="0" resource="0"
             file="Source/Utils/GenerationMetadata.h"/>
       <FILE id="lx8qMz" name="BarTrim.h" compile="0" resource="0" file="Source/Utils/BarTrim.h"/>
+      <FILE id="sCrPn1" name="ScrollingPanel.h" compile="0" resource="0"
+            file="Source/Utils/ScrollingPanel.h"/>
       <FILE id="WYW43J" name="CustomLookAndFeel.cpp" compile="1" resource="0"
             file="Source/Utils/CustomLookAndFeel.cpp"/>
       <FILE id="wethBI" name="CustomLookAndFeel.h" compile="0" resource="0"

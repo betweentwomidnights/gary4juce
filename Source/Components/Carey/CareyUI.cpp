@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 #include "CareyUI.h"
+#include "../../Utils/ScrollingPanel.h"
 
 namespace
 {
@@ -553,7 +554,7 @@ CareyUI::CareyUI()
         if (onGenerate)
             onGenerate();
     };
-    addToContent(legoGenerateButton);
+    addAndMakeVisible(legoGenerateButton);
 
     legoInfoLabel.setText("carey local backend remains experimental. remote is recommended.", juce::dontSendNotification);
     legoInfoLabel.setFont(juce::FontOptions(11.0f));
@@ -784,7 +785,7 @@ CareyUI::CareyUI()
         if (handler)
             handler();
     };
-    addToContent(completeGenerateButton);
+    addAndMakeVisible(completeGenerateButton);
 
     completeInfoLabel.setText("complete mode extends your audio up to 3:00. use dice for ideas and lyrics when needed.", juce::dontSendNotification);
     completeInfoLabel.setFont(juce::FontOptions(11.0f));
@@ -1048,7 +1049,7 @@ CareyUI::CareyUI()
         if (onCoverGenerate)
             onCoverGenerate();
     };
-    addToContent(coverGenerateButton);
+    addAndMakeVisible(coverGenerateButton);
 
     // The complete tab: ace-step's complete task arranges the ticked tracks
     // around the recording, styled by a caption for the whole song.
@@ -1257,7 +1258,7 @@ CareyUI::CareyUI()
         if (onArrangeGenerate)
             onArrangeGenerate();
     };
-    addToContent(arrangeGenerateButton);
+    addAndMakeVisible(arrangeGenerateButton);
 
     arrangeInfoLabel.setText("complete arranges the ticked tracks around your recording, in the style of the caption. it uses the base model.", juce::dontSendNotification);
     arrangeInfoLabel.setFont(juce::FontOptions(11.0f));
@@ -1363,7 +1364,7 @@ CareyUI::CareyUI()
         if (onExtractGenerate)
             onExtractGenerate();
     };
-    addToContent(extractGenerateButton);
+    addAndMakeVisible(extractGenerateButton);
 
     extractInfoLabel.setText("drums and vocals work best. other stem types are still experimental.", juce::dontSendNotification);
     extractInfoLabel.setFont(juce::FontOptions(11.0f));
@@ -1642,6 +1643,16 @@ void CareyUI::resized()
     }
     area.removeFromTop(4);
 
+    // Each sub-tab's action button stays in a footer at the bottom, and the
+    // controls between it and the key row scroll when the panel is short.
+    // Only the current sub-tab's button is visible.
+    auto footer = area.removeFromBottom(ScrollingPanel::kFooterHeight);
+    const auto actionBounds = footer.withSizeKeepingCentre(footer.getWidth(), ScrollingPanel::kFooterButtonHeight)
+                                  .reduced(juce::jmin(50, footer.getWidth() / 8), 0);
+    for (auto* button : { &legoGenerateButton, &completeGenerateButton, &coverGenerateButton,
+                          &arrangeGenerateButton, &extractGenerateButton })
+        button->setBounds(actionBounds);
+
     if (contentViewport != nullptr)
         contentViewport->setBounds(area);
 
@@ -1693,12 +1704,12 @@ void CareyUI::updateContentLayout()
     if (contentComponent == nullptr || contentViewport == nullptr)
         return;
 
-    const int viewportWidth = juce::jmax(220, contentViewport->getWidth());
-    const int scrollbarWidth = contentViewport->getVerticalScrollBar().isVisible()
-        ? contentViewport->getVerticalScrollBar().getWidth()
-        : 0;
-    const int contentWidth = juce::jmax(220, viewportWidth - scrollbarWidth - 4);
+    ScrollingPanel::fitContent(*contentViewport, *contentComponent,
+                               [this](int width) { return layoutContent(width); }, 220);
+}
 
+int CareyUI::layoutContent(int contentWidth)
+{
     const bool showingLego = (currentSubTab == SubTab::Lego);
     // Generate shares continue's panel, less what concerns a recording.
     const bool showingComplete = (currentSubTab == SubTab::Continue || currentSubTab == SubTab::Generate);
@@ -1824,10 +1835,6 @@ void CareyUI::updateContentLayout()
         lastSeedLabel.setBounds(fullRow(16));
         y += 22;
 
-        auto generateRow = fullRow(34).reduced(50, 0);
-        legoGenerateButton.setBounds(generateRow);
-        y += 44;
-
         legoInfoLabel.setBounds(fullRow(24));
         y += 32;
     }
@@ -1925,10 +1932,6 @@ void CareyUI::updateContentLayout()
 
         lastSeedLabel.setBounds(fullRow(16));
         y += 22;
-
-        auto completeGenerateRow = fullRow(34).reduced(50, 0);
-        completeGenerateButton.setBounds(completeGenerateRow);
-        y += 44;
 
         completeInfoLabel.setText(showingGenerate
             ? "generate makes a new piece from the caption and lyrics, no recording needed."
@@ -2035,10 +2038,6 @@ void CareyUI::updateContentLayout()
         lastSeedLabel.setBounds(fullRow(16));
         y += 22;
 
-        auto coverGenerateRow = fullRow(34).reduced(50, 0);
-        coverGenerateButton.setBounds(coverGenerateRow);
-        y += 44;
-
         coverInfoLabel.setBounds(fullRow(40));
         y += 48;
     }
@@ -2130,9 +2129,6 @@ void CareyUI::updateContentLayout()
         lastSeedLabel.setBounds(fullRow(16));
         y += 22;
 
-        arrangeGenerateButton.setBounds(fullRow(34).reduced(50, 0));
-        y += 44;
-
         arrangeInfoLabel.setBounds(fullRow(32));
         y += 40;
     }
@@ -2170,16 +2166,11 @@ void CareyUI::updateContentLayout()
             y += 36;
         }
 
-        auto extractGenerateRow = fullRow(34).reduced(36, 0);
-        extractGenerateButton.setBounds(extractGenerateRow);
-        y += 44;
-
         extractInfoLabel.setBounds(fullRow(32));
         y += 40;
     }
 
-    const int minHeight = juce::jmax(y + 8, contentViewport->getHeight());
-    contentComponent->setSize(contentWidth, minHeight);
+    return y + 8;
 }
 
 void CareyUI::setLegoControlsVisible(bool shouldBeVisible)

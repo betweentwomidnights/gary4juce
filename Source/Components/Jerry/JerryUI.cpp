@@ -3,6 +3,7 @@
 
 #include "JerryUI.h"
 #include "../../Utils/Theme.h"
+#include "../../Utils/ScrollingPanel.h"
 #include "PromptHelpers.h"
 
 namespace
@@ -14,7 +15,6 @@ namespace
     constexpr int kRowHeight = 20;              // Reduced from 26
     constexpr int kSmartLoopHeight = 22;        // Reduced from 28
     constexpr int kBpmHeight = 14;              // Reduced from 16
-    constexpr int kButtonHeight = 32;           // Keep same
     constexpr int kLabelWidth = 70;             // Reduced from 92 (shorter labels)
     constexpr int kInterRowGap = 2;             // Reduced from 3
     constexpr int kLoopButtonGap = 4;
@@ -22,6 +22,12 @@ namespace
 
 JerryUI::JerryUI()
 {
+    viewport.setViewedComponent(&content, false);
+    viewport.setScrollBarsShown(true, false);
+    scrollLookAndFeel.setScrollbarAccentColour(Theme::Colors::Jerry);
+    viewport.getVerticalScrollBar().setLookAndFeel(&scrollLookAndFeel);
+    addAndMakeVisible(viewport);
+
     jerryLabel.setText("jerry (stable audio open small)", juce::dontSendNotification);
     jerryLabel.setFont(juce::FontOptions(16.0f, juce::Font::bold));
     jerryLabel.setColour(juce::Label::textColourId, Theme::Colors::TextPrimary);
@@ -33,7 +39,7 @@ JerryUI::JerryUI()
     jerryModelLabel.setFont(juce::FontOptions(12.0f));
     jerryModelLabel.setColour(juce::Label::textColourId, Theme::Colors::TextSecondary);
     jerryModelLabel.setJustificationType(juce::Justification::centredLeft);
-    addAndMakeVisible(jerryModelLabel);
+    content.addAndMakeVisible(jerryModelLabel);
 
     jerryModelComboBox.setTextWhenNothingSelected("loading models...");
     jerryModelComboBox.onChange = [this]()
@@ -57,7 +63,7 @@ JerryUI::JerryUI()
                     onModelChanged(newIndex, isFinetune);
             }
         };
-    addAndMakeVisible(jerryModelComboBox);
+    content.addAndMakeVisible(jerryModelComboBox);
 
     // Sampler type selector (hidden by default, shown for finetunes)
     jerrySamplerLabel.setText("sampler", juce::dontSendNotification);
@@ -65,7 +71,7 @@ JerryUI::JerryUI()
     jerrySamplerLabel.setColour(juce::Label::textColourId, Theme::Colors::TextSecondary);
     jerrySamplerLabel.setJustificationType(juce::Justification::centredLeft);
     jerrySamplerLabel.setVisible(false);
-    addAndMakeVisible(jerrySamplerLabel);
+    content.addAndMakeVisible(jerrySamplerLabel);
 
     samplerEulerButton.setButtonText("euler");
     samplerEulerButton.setRadioGroupId(2001);  // Different from Terry's 1001
@@ -79,7 +85,7 @@ JerryUI::JerryUI()
                 onSamplerTypeChanged(currentSamplerType);
         };
     samplerEulerButton.setVisible(false);
-    addAndMakeVisible(samplerEulerButton);
+    content.addAndMakeVisible(samplerEulerButton);
 
     samplerDpmppButton.setButtonText("dpmpp");
     samplerDpmppButton.setRadioGroupId(2001);
@@ -93,13 +99,13 @@ JerryUI::JerryUI()
                 onSamplerTypeChanged(currentSamplerType);
         };
     samplerDpmppButton.setVisible(false);
-    addAndMakeVisible(samplerDpmppButton);
+    content.addAndMakeVisible(samplerDpmppButton);
 
     jerryPromptLabel.setText("text prompt", juce::dontSendNotification);
     jerryPromptLabel.setFont(juce::FontOptions(12.0f));
     jerryPromptLabel.setColour(juce::Label::textColourId, Theme::Colors::TextSecondary);
     jerryPromptLabel.setJustificationType(juce::Justification::centredLeft);
-    addAndMakeVisible(jerryPromptLabel);
+    content.addAndMakeVisible(jerryPromptLabel);
 
     jerryPromptEditor.setTextToShowWhenEmpty("enter your audio generation prompt here...", juce::Colours::darkgrey);
     jerryPromptEditor.setMultiLine(false);
@@ -112,7 +118,7 @@ JerryUI::JerryUI()
             if (onPromptChanged)
                 onPromptChanged(promptText);
         };
-    addAndMakeVisible(jerryPromptEditor);
+    content.addAndMakeVisible(jerryPromptEditor);
 
     // Dice button for prompt generation
     promptDiceButton = std::make_unique<CustomButton>();
@@ -134,13 +140,13 @@ JerryUI::JerryUI()
             drawDiceIcon(g, bounds.toFloat().reduced(2), isHovered, isPressed);
         };
 
-    addAndMakeVisible(*promptDiceButton);
+    content.addAndMakeVisible(*promptDiceButton);
 
     jerryCfgLabel.setText("cfg scale", juce::dontSendNotification);
     jerryCfgLabel.setFont(juce::FontOptions(12.0f));
     jerryCfgLabel.setColour(juce::Label::textColourId, Theme::Colors::TextSecondary);
     jerryCfgLabel.setJustificationType(juce::Justification::centredLeft);
-    addAndMakeVisible(jerryCfgLabel);
+    content.addAndMakeVisible(jerryCfgLabel);
 
     jerryCfgSlider.setRange(0.5, 2.0, 0.1);
     jerryCfgSlider.setValue(cfg);
@@ -152,13 +158,13 @@ JerryUI::JerryUI()
             if (onCfgChanged)
                 onCfgChanged(cfg);
         };
-    addAndMakeVisible(jerryCfgSlider);
+    content.addAndMakeVisible(jerryCfgSlider);
 
     jerryStepsLabel.setText("steps", juce::dontSendNotification);
     jerryStepsLabel.setFont(juce::FontOptions(12.0f));
     jerryStepsLabel.setColour(juce::Label::textColourId, Theme::Colors::TextSecondary);
     jerryStepsLabel.setJustificationType(juce::Justification::centredLeft);
-    addAndMakeVisible(jerryStepsLabel);
+    content.addAndMakeVisible(jerryStepsLabel);
 
     jerryStepsSlider.setRange(4.0, 16.0, 1.0);
     jerryStepsSlider.setValue(steps);
@@ -170,13 +176,13 @@ JerryUI::JerryUI()
             if (onStepsChanged)
                 onStepsChanged(steps);
         };
-    addAndMakeVisible(jerryStepsSlider);
+    content.addAndMakeVisible(jerryStepsSlider);
 
     jerryBpmLabel.setFont(juce::FontOptions(11.0f));
     jerryBpmLabel.setColour(juce::Label::textColourId, juce::Colours::orange);
     jerryBpmLabel.setJustificationType(juce::Justification::centred);
     jerryBpmLabel.setText("bpm: " + juce::String(bpmValue) + " (from daw)", juce::dontSendNotification);
-    addAndMakeVisible(jerryBpmLabel);
+    content.addAndMakeVisible(jerryBpmLabel);
 
     // Compact manual BPM control (hidden by default, shown in standalone).
     jerryBpmControl.setRange(40.0, 240.0, 1.0);
@@ -190,7 +196,7 @@ JerryUI::JerryUI()
             if (onManualBpmChanged)
                 onManualBpmChanged(newBpm);
         };
-    addAndMakeVisible(jerryBpmControl);
+    content.addAndMakeVisible(jerryBpmControl);
 
     generateWithJerryButton.setButtonText("generate with jerry");
     generateWithJerryButton.setButtonStyle(CustomButton::ButtonStyle::Jerry);
@@ -214,7 +220,7 @@ JerryUI::JerryUI()
             if (onSmartLoopToggled)
                 onSmartLoopToggled(smartLoop);
         };
-    addAndMakeVisible(generateAsLoopButton);
+    content.addAndMakeVisible(generateAsLoopButton);
 
     auto handleLoopTypeClick = [this](int index)
         {
@@ -227,21 +233,26 @@ JerryUI::JerryUI()
     loopTypeAutoButton.setButtonText("auto");
     loopTypeAutoButton.setButtonStyle(CustomButton::ButtonStyle::Standard);
     loopTypeAutoButton.onClick = [this, handleLoopTypeClick]() { handleLoopTypeClick(0); };
-    addAndMakeVisible(loopTypeAutoButton);
+    content.addAndMakeVisible(loopTypeAutoButton);
 
     loopTypeDrumsButton.setButtonText("drums");
     loopTypeDrumsButton.setButtonStyle(CustomButton::ButtonStyle::Standard);
     loopTypeDrumsButton.onClick = [this, handleLoopTypeClick]() { handleLoopTypeClick(1); };
-    addAndMakeVisible(loopTypeDrumsButton);
+    content.addAndMakeVisible(loopTypeDrumsButton);
 
     loopTypeInstrumentsButton.setButtonText("instr");
     loopTypeInstrumentsButton.setButtonStyle(CustomButton::ButtonStyle::Standard);
     loopTypeInstrumentsButton.onClick = [this, handleLoopTypeClick]() { handleLoopTypeClick(2); };
-    addAndMakeVisible(loopTypeInstrumentsButton);
+    content.addAndMakeVisible(loopTypeInstrumentsButton);
 
     updateLoopTypeStyles();
     updateSmartLoopStyle();
     refreshLoopTypeVisibility();
+}
+
+JerryUI::~JerryUI()
+{
+    viewport.getVerticalScrollBar().setLookAndFeel(nullptr);
 }
 
 void JerryUI::paint(juce::Graphics&)
@@ -256,6 +267,20 @@ void JerryUI::resized()
     titleBounds = area.removeFromTop(titleHidden ? 0 : kTitleHeight);
     jerryLabel.setBounds(titleBounds);
     if (!titleHidden) area.removeFromTop(kInterRowGap);
+
+    // The generate button stays in a footer at the bottom, and the controls
+    // between it and the title scroll when the panel is short.
+    auto footer = area.removeFromBottom(ScrollingPanel::kFooterHeight);
+    generateWithJerryButton.setBounds(footer.withSizeKeepingCentre(
+        juce::jmin(240, footer.getWidth()), ScrollingPanel::kFooterButtonHeight));
+
+    viewport.setBounds(area);
+    ScrollingPanel::fitContent(viewport, content, [this](int width) { return layoutContent(width); });
+}
+
+int JerryUI::layoutContent(int width)
+{
+    auto area = juce::Rectangle<int>(0, 0, width, 10000);
 
     // Model selector row
     auto modelRow = area.removeFromTop(kRowHeight);
@@ -357,11 +382,7 @@ void JerryUI::resized()
     }
     area.removeFromTop(kInterRowGap);
 
-    // Generate button
-    auto generateRow = area.removeFromTop(kButtonHeight);
-    auto buttonWidth = juce::jmin(240, generateRow.getWidth());
-    auto buttonBounds = generateRow.withWidth(buttonWidth).withCentre(generateRow.getCentre());
-    generateWithJerryButton.setBounds(buttonBounds);
+    return area.getY();
 }
 
 void JerryUI::setVisibleForTab(bool visible)

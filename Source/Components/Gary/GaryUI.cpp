@@ -3,13 +3,13 @@
 
 #include "GaryUI.h"
 #include "../../Utils/Theme.h"
+#include "../../Utils/ScrollingPanel.h"
 
 namespace
 {
     constexpr int kOuterMargin = 12;
     constexpr int kTitleHeight = 32;
     constexpr int kRowHeight = 34;
-    constexpr int kButtonHeight = 38;
     constexpr int kLabelWidth = 140;
     constexpr int kInterRowGap = 6;
     constexpr int kButtonGap = 10;
@@ -75,7 +75,7 @@ GaryUI::GaryUI()
         if (onSendToGary)
             onSendToGary();
     };
-    addToContent(sendToGaryButton);
+    addAndMakeVisible(sendToGaryButton);
 
     continueButton.setButtonText("continue");
     continueButton.setButtonStyle(CustomButton::ButtonStyle::Standard);
@@ -84,7 +84,7 @@ GaryUI::GaryUI()
         if (onContinue)
             onContinue();
     };
-    addToContent(continueButton);
+    addAndMakeVisible(continueButton);
 
     retryButton.setButtonText("retry");
     retryButton.setButtonStyle(CustomButton::ButtonStyle::Standard);
@@ -93,7 +93,7 @@ GaryUI::GaryUI()
         if (onRetry)
             onRetry();
     };
-    addToContent(retryButton);
+    addAndMakeVisible(retryButton);
 
     advancedToggle.setButtonText(juce::String::fromUTF8("advanced \xe2\x96\xb6"));
     advancedToggle.setButtonStyle(CustomButton::ButtonStyle::Inactive);
@@ -216,6 +216,16 @@ void GaryUI::resized()
     garyLabel.setBounds(titleBounds);
     area.removeFromTop(kInterRowGap);
 
+    // The three actions share one row in a footer that never scrolls away.
+    auto footer = area.removeFromBottom(ScrollingPanel::kFooterHeight)
+        .withSizeKeepingCentre(area.getWidth(), ScrollingPanel::kFooterButtonHeight);
+    const int sendWidth = (footer.getWidth() - 2 * kButtonGap) * 2 / 5;
+    sendToGaryButton.setBounds(footer.removeFromLeft(sendWidth));
+    footer.removeFromLeft(kButtonGap);
+    continueButton.setBounds(footer.removeFromLeft((footer.getWidth() - kButtonGap) / 2));
+    footer.removeFromLeft(kButtonGap);
+    retryButton.setBounds(footer);
+
     if (contentViewport)
         contentViewport->setBounds(area);
 
@@ -250,11 +260,12 @@ void GaryUI::updateContentLayout()
     if (contentComponent == nullptr || contentViewport == nullptr)
         return;
 
-    const int viewportWidth = juce::jmax(220, contentViewport->getWidth());
-    const int scrollbarWidth = contentViewport->getVerticalScrollBar().isVisible()
-        ? contentViewport->getVerticalScrollBar().getWidth() : 0;
-    const int contentWidth = juce::jmax(220, viewportWidth - scrollbarWidth - 4);
+    contentHeight = ScrollingPanel::fitContent(*contentViewport, *contentComponent,
+                                               [this](int width) { return layoutContent(width); }, 220);
+}
 
+int GaryUI::layoutContent(int contentWidth)
+{
     // The label column has to give way on narrow layouts or the sliders vanish.
     const int labelWidth = juce::jmin(kLabelWidth, contentWidth / 3);
 
@@ -313,25 +324,13 @@ void GaryUI::updateContentLayout()
         y += 22 + kInterRowGap;
     }
 
-    auto sendRow = fullRow(kButtonHeight);
-    const int sendWidth = juce::jmin(sendRow.getWidth(), 240);
-    sendToGaryButton.setBounds(sendRow.withWidth(sendWidth).withCentre(sendRow.getCentre()));
-    y += kButtonHeight + kInterRowGap;
-
-    auto buttonRow = fullRow(kButtonHeight);
-    continueButton.setBounds(buttonRow.removeFromLeft((buttonRow.getWidth() - kButtonGap) / 2));
-    buttonRow.removeFromLeft(kButtonGap);
-    retryButton.setBounds(buttonRow);
-    y += kButtonHeight;
-
-    contentHeight = y + 4;
-    contentComponent->setSize(contentWidth, contentHeight);
+    return y + 4;
 }
 
 int GaryUI::getPreferredHeight() const
 {
     // Everything resized() takes off the top before the viewport gets what's left.
-    return (kOuterMargin * 2) + kTitleHeight + kInterRowGap + contentHeight;
+    return (kOuterMargin * 2) + kTitleHeight + kInterRowGap + contentHeight + ScrollingPanel::kFooterHeight;
 }
 
 void GaryUI::setVisibleForTab(bool visible)

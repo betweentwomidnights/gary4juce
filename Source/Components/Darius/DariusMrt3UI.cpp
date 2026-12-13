@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 #include "DariusMrt3UI.h"
+#include "../../Utils/ScrollingPanel.h"
 #include "../../Utils/Theme.h"
 
 namespace
 {
     constexpr int kOuterMargin = 12;
     constexpr int kRowHeight = 24;
-    constexpr int kFooterHeight = 48;
 
     // Labels shown, and the role names the Darius server takes.
     const juce::StringArray roleLabels { "bass", "drums", "other", "bass + drums",
@@ -130,18 +130,12 @@ void DariusMrt3UI::resized()
     statusLabel.setBounds(area.removeFromTop(18).reduced(kOuterMargin, 0));
     area.removeFromTop(6);
 
-    auto footer = area.removeFromBottom(kFooterHeight);
-    generateButton.setBounds(footer.withSizeKeepingCentre(juce::jmin(220, footer.getWidth() - 2 * kOuterMargin), 36));
+    auto footer = area.removeFromBottom(ScrollingPanel::kFooterHeight);
+    generateButton.setBounds(footer.withSizeKeepingCentre(juce::jmin(220, footer.getWidth() - 2 * kOuterMargin),
+                                                          ScrollingPanel::kFooterButtonHeight));
 
     viewport.setBounds(area);
-    // Leave room for the scrollbar only when the controls don't fit.
-    int width = area.getWidth();
-    if (layoutContent(width) > area.getHeight())
-        width -= viewport.getScrollBarThickness();
-    const int height = layoutContent(width);
-    content.setSize(width, height);
-    if (height <= viewport.getHeight())
-        viewport.setViewPosition(0, 0);
+    ScrollingPanel::fitContent(viewport, content, [this](int width) { return layoutContent(width); });
 }
 
 int DariusMrt3UI::layoutContent(int width)

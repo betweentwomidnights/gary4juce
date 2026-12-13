@@ -476,7 +476,7 @@ YueyUI::YueyUI()
             if (onContinue) onContinue();
         }
     };
-    addToContent(actionButton);
+    addAndMakeVisible(actionButton);
 
     // A trained style rides on every score render: create, remix and score
     // continuation. Its prompts become the dice pool while it is on.
@@ -708,6 +708,12 @@ void YueyUI::resized()
         chrome.removeFromTop(5);
     }
 
+    // The action button stays in a footer at the bottom, and the controls
+    // between it and the tempo row scroll when the panel is short.
+    auto footer = chrome.removeFromBottom(ScrollingPanel::kFooterHeight);
+    actionButton.setBounds(footer.withSizeKeepingCentre(footer.getWidth(), ScrollingPanel::kFooterButtonHeight)
+                               .reduced(2, 0));
+
     contentViewport->setBounds(chrome);
     int width = juce::jmax(280, contentViewport->getWidth());
     const int naturalHeight = chromeHeight() + layoutContent(width);
@@ -880,7 +886,6 @@ int YueyUI::layoutContent(int width)
     }
 
     area.removeFromTop(8);
-    actionButton.setBounds(area.removeFromTop(36).reduced(2));
     infoLabel.setBounds(area.removeFromTop(28));
     return infoLabel.getBottom() + 4;
 }
