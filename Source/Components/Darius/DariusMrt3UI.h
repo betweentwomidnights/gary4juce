@@ -42,6 +42,9 @@ public:
     juce::String getRole() const;
     int getPrimeBars() const;
     juce::Array<juce::var> getStyles() const;
+    // Adds the seed, sampling and guidance to a render request. Unless the seed
+    // is kept, this rolls a new one and shows it, so a take can be repeated.
+    void addSoundSettings(juce::DynamicObject& request);
     juce::Rectangle<int> getTitleBounds() const { return titleBounds; }
 
     juce::String serializeState() const;
@@ -61,6 +64,10 @@ private:
     };
 
     void addStyleRow(const juce::String& text, double weight);
+    void setupSoundSlider(CustomSlider& slider, juce::Label& label, const juce::String& name,
+                          double min, double max, double step, double fallback, const juce::String& tip);
+    void setAdvancedOpen(bool open);
+    void resetSound();
     void removeStyleRow(int index);
     void updateSourceButtons();
     void updateEnablement();
@@ -87,6 +94,16 @@ private:
     juce::Label stylesLabel;
     CustomButton addStyleButton;
     std::vector<StyleRow> styleRows;
+
+    // Seed, sampling and guidance for sound design, folded away by default.
+    CustomButton advancedButton;
+    CustomButton defaultsButton;
+    juce::Label seedLabel;
+    CustomTextEditor seedEditor;
+    juce::ToggleButton keepSeedButton;
+    juce::Label styleGuidanceLabel, audioGuidanceLabel, roleGuidanceLabel, temperatureLabel, topKLabel;
+    CustomSlider styleGuidanceSlider, audioGuidanceSlider, roleGuidanceSlider, temperatureSlider, topKSlider;
+    bool advancedOpen = false;
     CustomButton generateButton;
     juce::Label hintLabel;
 

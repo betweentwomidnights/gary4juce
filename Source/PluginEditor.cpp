@@ -6371,6 +6371,8 @@ void Gary4juceAudioProcessorEditor::postDariusAccompaniment(const juce::File& so
     const auto request = DariusRender::settings(dariusMrt3UI->getRole(), dariusMrt3UI->getStyles(),
                                                 dariusMrt3UI->getPrimeBars(),
                                                 audioProcessor.getDariusBeatBpm(), audioProcessor.getDariusBeatsPerBar());
+    if (auto* settings = request.getDynamicObject())
+        dariusMrt3UI->addSoundSettings(*settings);
     isGenerating = true;
     dariusMrt3Generating = true;
     setActiveOp(ActiveOp::DariusGenerate);
