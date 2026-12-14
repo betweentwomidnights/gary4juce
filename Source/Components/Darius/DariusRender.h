@@ -162,7 +162,7 @@ namespace DariusRender
         if (auto* settings = request.getDynamicObject())
             for (const auto& property : settings->getProperties())
                 payload->setProperty(property.name, property.value);
-        payload->setProperty("audio_data", upload.toBase64Encoding());
+        payload->setProperty("audio_data", juce::Base64::toBase64(upload.getData(), upload.getSize()));
         payload->setProperty("audio_format", "flac");
         payload->setProperty("result_delivery", "url");
         const auto body = juce::JSON::toString(juce::var(payload.release()), true);
