@@ -109,6 +109,7 @@ public:
 private:
     void addGenStyleRowInternal(const juce::String& text, double weight);
     void rebuildGenStylesUI();
+    int layoutGenerationContent(int width);
     void layoutGenStylesUI(juce::Rectangle<int>& area);
     void layoutGenAdvancedUI(juce::Rectangle<int>& area);
     void layoutGenSteeringUI(juce::Rectangle<int>& area);

@@ -12,6 +12,7 @@
 #include "Components/Base/CustomButton.h"
 #include "Components/Terry/TerryUI.h"
 #include "Components/Darius/DariusUI.h"
+#include "Components/Darius/DariusMrt3UI.h"
 #include "Components/Gary/GaryUI.h"
 #include "Components/Jerry/JerryUI.h"
 #include "Components/Jerry/SA3UI.h"
@@ -68,6 +69,8 @@ public:
     // Returns false when the render never reached disk, so callers do not
     // attach metadata to audio the user is not actually hearing.
     bool saveGeneratedAudio(const juce::String& base64Audio, const juce::var& response = {},
+                            const juce::var& restoredMetadata = {});
+    bool saveGeneratedAudio(const juce::MemoryBlock& received, const juce::var& response,
                             const juce::var& restoredMetadata = {});
 
     void loadOutputAudioFile();
@@ -127,6 +130,7 @@ private:
     bool localFoundationOnline = false;
     bool localSA3Online = false;
     bool localYueyOnline = false;
+    bool localDariusOnline = false;
     int localOnlineCount = 0;
     // gary4local's listener answered the last health poll with the token accepted, even if
     // no service runs yet: the pairing works.
@@ -141,7 +145,7 @@ private:
     CustomButton backendToggleButton;
 
     // Service type enum for URL construction (maps to processor enum)
-    enum class ServiceType { Gary, Jerry, Terry, Carey, Foundation, SA3, Yuey };
+    enum class ServiceType { Gary, Jerry, Terry, Carey, Foundation, SA3, Yuey, Darius };
 
     // Recording status (cached for UI)
     bool isRecording = false;
@@ -192,6 +196,8 @@ private:
     // Jerry sub-tabs: Stable Audio 3 beta, the original SAOS model, and Foundation-1
     enum class JerrySubTab { SA3 = 0, SAOS, Foundation };
     JerrySubTab jerrySubTab = JerrySubTab::SA3;
+    enum class DariusSubTab { MRT3 = 0, MRT1 };
+    DariusSubTab dariusSubTab = DariusSubTab::MRT3;
 
     // Tracks which operation (if any) is in-flight, independent of the visible tab.
     enum class ActiveOp
@@ -228,6 +234,11 @@ private:
     CustomButton jerrySubTabFoundation; // "foundation-1"
     void switchJerrySubTab(JerrySubTab sub);
     void updateJerrySubTabStates();
+    CustomButton dariusSubTabMRT3;
+    CustomButton dariusSubTabMRT1;
+    void switchDariusSubTab(DariusSubTab sub);
+    void updateDariusSubTabStates();
+    void showDariusSubTab(bool showDarius);
 
 
     void switchToTab(ModelTab tab);
@@ -334,16 +345,17 @@ private:
     std::unique_ptr<JerryUI> jerryUI;
     std::unique_ptr<SA3UI> sa3UI;
 
-    // Add Darius tab button (with other tab buttons)
+    // Add darius tab button (with other tab buttons)
     CustomButton dariusTabButton;
 
-    std::unique_ptr<DariusUI> dariusUI;
+    std::unique_ptr<DariusUI> dariusUI;          // MRT1, through a backend you run
+    std::unique_ptr<DariusMrt3UI> dariusMrt3UI;  // MRT3, through gary4local
 
     // Backend state retained in editor
     juce::String dariusBackendUrl = "https://thecollabagepatch-magenta-retry.hf.space";
     bool dariusConnected = false;
 
-    // --- Darius model/config helper (first network helper)
+    // --- darius model/config helper (first network helper)
     void fetchDariusConfig();
     void handleDariusConfigResponse(const juce::String& responseText, int statusCode);
 
@@ -352,7 +364,7 @@ private:
     void checkDariusHealth();
     void handleDariusHealthResponse(const juce::String& response, bool connectionSucceeded);
 
-    // --- Darius: checkpoints & select ---
+    // --- darius: checkpoints & select ---
     void fetchDariusCheckpoints(const juce::String& repo, const juce::String& revision);
     void handleDariusCheckpointsResponse(const juce::String& responseText, int statusCode);
     void postDariusSelect(const juce::var& requestObj);
@@ -398,6 +410,11 @@ private:
     juce::String getGenAudioFilePath() const;
     void onClickGenerate();
     void postDariusGenerate();
+    void onClickDariusMrt3Generate();
+    void postDariusAccompaniment(const juce::File& source);
+    void updateDariusMrt3Status();
+    void finishDariusAccompaniment(bool success);
+    bool dariusMrt3Generating = false;
     juce::URL makeGenerateURL(const juce::String& requestId) const;  // NEW
     void handleDariusGenerateResponse(const juce::String& responseText, int statusCode);
 
@@ -893,6 +910,7 @@ private:
     bool currentTerryUseSeed = false;
     juce::String currentTerrySeedText;
     juce::String pendingDariusState;
+    juce::String pendingDariusMrt3State;
 
     // Terry helper methods
     void updateTerryEnablementSnapshot();

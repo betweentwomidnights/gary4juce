@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 #include "SA3UI.h"
+#include "../../Utils/ScrollingPanel.h"
 
 void SA3LoraAutomationBadge::setCurve(std::vector<juce::Point<float>> points, juce::Colour newColour)
 {
@@ -798,7 +799,7 @@ SA3UI::SA3UI()
         else if (onGenerate)
             onGenerate();
     };
-    addToContent(generateButton);
+    addAndMakeVisible(generateButton);
 
     infoLabel.setText("", juce::dontSendNotification);
     infoLabel.setFont(juce::FontOptions(11.0f));
@@ -866,6 +867,12 @@ void SA3UI::resized()
         bpmControl.setVisible(false);
     }
     area.removeFromTop(kGap);
+
+    // The action button stays in a footer at the bottom, and the controls
+    // between it and the key row scroll when the panel is short.
+    auto footer = area.removeFromBottom(ScrollingPanel::kFooterHeight);
+    generateButton.setBounds(footer.withSizeKeepingCentre(
+        juce::jmin(220, footer.getWidth()), ScrollingPanel::kFooterButtonHeight));
 
     if (contentViewport)
         contentViewport->setBounds(area);
@@ -1500,11 +1507,12 @@ void SA3UI::updateContentLayout()
     if (contentComponent == nullptr || contentViewport == nullptr)
         return;
 
-    const int viewportWidth = juce::jmax(220, contentViewport->getWidth());
-    const int scrollbarWidth = contentViewport->getVerticalScrollBar().isVisible()
-        ? contentViewport->getVerticalScrollBar().getWidth() : 0;
-    const int contentWidth = juce::jmax(220, viewportWidth - scrollbarWidth - 4);
+    ScrollingPanel::fitContent(*contentViewport, *contentComponent,
+                               [this](int width) { return layoutContent(width); }, 220);
+}
 
+int SA3UI::layoutContent(int contentWidth)
+{
     constexpr int sidePadding = 8;
     int y = 8;
     const auto fullRow = [&](int height)
@@ -1692,10 +1700,6 @@ void SA3UI::updateContentLayout()
         lastSeedLabel.setBounds(fullRow(16));
         y += 22;
 
-        auto generateRow = fullRow(32);
-        generateButton.setBounds(generateRow.withWidth(220).withCentre(generateRow.getCentre()));
-        y += 38;
-
         infoLabel.setText(remoteAvailable ? "" : "sa3 offline", juce::dontSendNotification);
         infoLabel.setBounds(fullRow(16));
         y += 22;
@@ -1803,7 +1807,7 @@ void SA3UI::updateContentLayout()
         layoutAction();
     }
 
-    contentComponent->setSize(contentWidth, y + 4);
+    return y + 4;
 }
 
 void SA3UI::drawDiceIcon(juce::Graphics& g, juce::Rectangle<float> bounds, bool isHovered, bool isPressed)

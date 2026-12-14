@@ -318,6 +318,8 @@ juce::String Gary4juceAudioProcessor::buildServiceUrl(bool usingLocalhost, const
             return "https://g4l.thecollabagepatch.com/sa3" + endpoint;
         case ServiceType::Yuey:
             return "https://g4l.thecollabagepatch.com/yuey" + endpoint;
+        case ServiceType::Darius:
+            return "https://g4l.thecollabagepatch.com/darius" + endpoint;
         default:
             return "https://g4l.thecollabagepatch.com" + endpoint;
     }
@@ -334,6 +336,7 @@ int Gary4juceAudioProcessor::getLocalServicePort(ServiceType service)
         case ServiceType::Foundation: return 8015;
         case ServiceType::SA3:        return 8006;
         case ServiceType::Yuey:       return 8007;
+        case ServiceType::Darius:     return 8008;
         default:                      return 8000;
     }
 }
@@ -490,6 +493,7 @@ juce::String Gary4juceAudioProcessor::getListenerRoute(ServiceType service)
         case ServiceType::Foundation: return "foundation";
         case ServiceType::SA3:        return "sa3";
         case ServiceType::Yuey:       return "yuey";
+        case ServiceType::Darius:     return "darius";
         default:                      return "gary";
     }
 }
@@ -1165,6 +1169,8 @@ void Gary4juceAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juc
     // Get transport information
     juce::AudioPlayHead* playHead = getPlayHead();
     bool isCurrentlyPlaying = false;
+    double beatBpm = 0.0;
+    int beatsPerBar = 0;
 
     if (playHead != nullptr)
     {
@@ -1177,9 +1183,16 @@ void Gary4juceAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juc
             if (auto bpm = positionInfo->getBpm())
             {
                 currentBPM = *bpm;  // Store in atomic variable
+                if (const auto meter = positionInfo->getTimeSignature(); meter && meter->denominator > 0)
+                {
+                    beatsPerBar = meter->numerator;
+                    beatBpm = *bpm * meter->denominator / 4.0;
+                }
             }
         }
     }
+    dariusBeatsPerBar = beatsPerBar;
+    dariusBeatBpm = beatBpm;
 
     // Detect when transport starts (transition from not playing to playing)
     if (isCurrentlyPlaying && !wasPlaying)

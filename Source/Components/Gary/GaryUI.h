@@ -57,7 +57,7 @@ public:
     bool getAdvancedOpen() const { return advancedOpen; }
     void setAdvancedOpen(bool open);
 
-    // Height this panel needs to show its content without scrolling.
+    // Height this panel needs to show its content without scrolling, footer included.
     int getPreferredHeight() const;
 
     juce::Rectangle<int> getTitleBounds() const;
@@ -80,6 +80,7 @@ private:
     void addToContent(juce::Component& component);
     void updateAdvancedToggleText();
     void updateContentLayout();
+    int layoutContent(int contentWidth);
     void refreshTooltips();
     void applyEnablement(bool hasAudio,
                          bool isConnected,

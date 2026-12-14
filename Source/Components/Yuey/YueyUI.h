@@ -12,6 +12,7 @@
 #include "../Base/CustomTextEditor.h"
 #include "YueyMidiSlot.h"
 #include "../../Utils/CustomLookAndFeel.h"
+#include "../../Utils/ScrollingPanel.h"
 #include "../../Utils/Theme.h"
 
 #include <functional>
@@ -191,7 +192,9 @@ private:
 
     void addToContent(juce::Component& component);
     int layoutContent(int width);
-    int chromeHeight() const { return currentSubTab == SubTab::Create ? 120 : 104; }
+    // Everything outside the scrolling content: title, tabs, tempo rows and the
+    // footer that holds the action button.
+    int chromeHeight() const { return (currentSubTab == SubTab::Create ? 120 : 104) + ScrollingPanel::kFooterHeight; }
     int preferredHeight = 0;
     void updateSubTabState();
     void updateLengthState();

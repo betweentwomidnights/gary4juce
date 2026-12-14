@@ -9,6 +9,7 @@
 #include "../Base/CustomSlider.h"
 #include "../Base/BpmControl.h"
 #include "../Base/CustomTextEditor.h"
+#include "../../Utils/CustomLookAndFeel.h"
 
 #include "BeatPrompts.h"
 #include "InstrumentPrompts.h"
@@ -19,6 +20,7 @@ class JerryUI : public juce::Component
 {
 public:
     JerryUI();
+    ~JerryUI() override;
 
     void paint(juce::Graphics&) override;
     void resized() override;
@@ -105,6 +107,13 @@ private:
     void updateLoopTypeStyles();
     void updateSmartLoopStyle();
     void applyEnablement(bool canGenerate, bool canSmartLoop, bool isGenerating);
+    int layoutContent(int width);
+
+    // Title on top and the generate button at the bottom stay put. Everything
+    // between them scrolls when the panel is short.
+    CustomLookAndFeel scrollLookAndFeel;
+    juce::Component content;
+    juce::Viewport viewport;
 
     juce::Label jerryLabel;
     juce::Label jerryPromptLabel;

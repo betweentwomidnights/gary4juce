@@ -30,6 +30,8 @@ void Gary4juceAudioProcessorEditor::setTerryAudioSource(bool useRecording)
     }
     if (dariusUI)
         dariusUI->setAudioSourceRecording(useRecording);
+    if (dariusMrt3UI)
+        dariusMrt3UI->setAudioSourceRecording(useRecording);
     if (yueyUI)
         yueyUI->setAudioSourceRecording(useRecording);
 

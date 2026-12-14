@@ -38,10 +38,9 @@ void CustomSlider::paint(juce::Graphics& g)
     
     auto trackBounds = sliderBounds.withSizeKeepingCentre(sliderBounds.getWidth(), trackHeight);
     
-    // Calculate thumb position
-    auto sliderRange = getMaximum() - getMinimum();
-    auto currentValue = getValue() - getMinimum();
-    auto normalizedValue = currentValue / sliderRange;
+    // Calculate thumb position. Follow the slider's skew, which JUCE also uses
+    // to turn a click into a value.
+    auto normalizedValue = valueToProportionOfLength(getValue());
     auto thumbX = trackBounds.getX() + (normalizedValue * (trackBounds.getWidth() - thumbSize));
     auto thumbBounds = juce::Rectangle<int>(thumbX, trackBounds.getCentreY() - thumbSize/2, thumbSize, thumbSize);
     

@@ -58,6 +58,7 @@ target_sources(gary4juce PRIVATE
     Source/Components/Base/CustomComboBox.cpp
     Source/Components/Base/CustomSlider.cpp
     Source/Components/Base/CustomTextEditor.cpp
+    Source/Components/Darius/DariusMrt3UI.cpp
     Source/Components/Darius/DariusUI.cpp
     Source/Components/Darius/MagentaPrompts.cpp
     Source/Components/Gary/GaryUI.cpp

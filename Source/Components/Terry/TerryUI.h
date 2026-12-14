@@ -9,11 +9,13 @@
 #include "../Base/CustomSlider.h"
 #include "../Base/CustomTextEditor.h"
 #include "../Base/CustomComboBox.h"
+#include "../../Utils/CustomLookAndFeel.h"
 
 class TerryUI : public juce::Component
 {
 public:
     TerryUI();
+    ~TerryUI() override;
 
     void paint(juce::Graphics&) override;
     void resized() override;
@@ -54,7 +56,13 @@ public:
 
 private:
     void applyEnablement(bool canTransform, bool isGenerating, bool undoAvailable);
+    int layoutContent(int width);
 
+    // Title on top and the transform/undo buttons at the bottom stay put.
+    // Everything between them scrolls when the panel is short.
+    CustomLookAndFeel scrollLookAndFeel;
+    juce::Component content;
+    juce::Viewport viewport;
     juce::Label terryLabel;
     juce::Label terryVariationLabel;
     CustomComboBox terryVariationComboBox;

@@ -3,6 +3,7 @@
 
 #include "DariusUI.h"
 
+#include "../../Utils/ScrollingPanel.h"
 #include "../../Utils/Theme.h"
 
 DariusUI::DariusUI()
@@ -421,7 +422,7 @@ DariusUI::DariusUI()
         if (onGenerateRequested)
             onGenerateRequested();
     };
-    dariusGenerationContent->addAndMakeVisible(genGenerateButton);
+    addChildComponent(genGenerateButton);
 
     genSteeringToggle.setButtonText("steering");
     genSteeringToggle.setButtonStyle(CustomButton::ButtonStyle::Darius);
@@ -517,6 +518,8 @@ void DariusUI::resized()
     dariusGenerationTabButton.setBounds(generationBounds.reduced(2, 2));
 
     auto contentBounds = dariusMainFlexBox.items[2].currentBounds.toNearestInt();
+
+    genGenerateButton.setVisible(false);
 
     if (currentSubTab == SubTab::Backend)
     {
@@ -662,102 +665,110 @@ void DariusUI::resized()
         setupHfDescLabel.setVisible(false);
         setupHfLinkButton.setVisible(false);
 
+        // The generate button stays in a footer at the bottom, and the
+        // controls above it scroll when the panel is short.
+        auto footer = contentBounds.removeFromBottom(ScrollingPanel::kFooterHeight);
+        genGenerateButton.setVisible(true);
+        genGenerateButton.setBounds(footer.withSizeKeepingCentre(
+            juce::jmin(220, footer.getWidth()), ScrollingPanel::kFooterButtonHeight));
+
         if (dariusGenerationViewport != nullptr)
             dariusGenerationViewport->setVisible(true);
         dariusGenerationViewport->setBounds(contentBounds);
-        const int contentW = contentBounds.getWidth() - 20;
-        auto area = juce::Rectangle<int>(10, 10, contentW - 20, 600);
+        ScrollingPanel::fitContent(*dariusGenerationViewport, *dariusGenerationContent,
+                                   [this](int width) { return layoutGenerationContent(width); });
+    }
+}
 
-        auto row = area.removeFromTop(24);
-        genBarsLabel.setBounds(row.removeFromLeft(40));
-        auto bars4 = row.removeFromLeft(28);  genBars4Button.setBounds(bars4);
-        row.removeFromLeft(6);
-        auto bars8 = row.removeFromLeft(28);  genBars8Button.setBounds(bars8);
-        row.removeFromLeft(6);
-        auto bars16 = row.removeFromLeft(28); genBars16Button.setBounds(bars16);
+int DariusUI::layoutGenerationContent(int width)
+{
+    auto area = juce::Rectangle<int>(10, 10, juce::jmax(0, width - 20), 10000);
 
-        auto bpmValueW = 60;
-        auto bpmVal = row.removeFromRight(bpmValueW);
-        genBpmValueLabel.setBounds(bpmVal);
-        genBpmLabel.setBounds(row.removeFromRight(36));
+    auto row = area.removeFromTop(24);
+    genBarsLabel.setBounds(row.removeFromLeft(40));
+    auto bars4 = row.removeFromLeft(28);  genBars4Button.setBounds(bars4);
+    row.removeFromLeft(6);
+    auto bars8 = row.removeFromLeft(28);  genBars8Button.setBounds(bars8);
+    row.removeFromLeft(6);
+    auto bars16 = row.removeFromLeft(28); genBars16Button.setBounds(bars16);
 
-        area.removeFromTop(8);
+    auto bpmValueW = 60;
+    auto bpmVal = row.removeFromRight(bpmValueW);
+    genBpmValueLabel.setBounds(bpmVal);
+    genBpmLabel.setBounds(row.removeFromRight(36));
 
-        auto srcRow = area.removeFromTop(24);
-        genSourceLabel.setBounds(srcRow.removeFromLeft(50));
-        auto recBounds = srcRow.removeFromLeft(92);
-        genRecordingButton.setBounds(recBounds);
-        srcRow.removeFromLeft(6);
-        auto outBounds = srcRow.removeFromLeft(78);
-        genOutputButton.setBounds(outBounds);
+    area.removeFromTop(8);
 
-        auto guardRow = area.removeFromTop(16);
-        genSourceGuardLabel.setBounds(guardRow);
+    auto srcRow = area.removeFromTop(24);
+    genSourceLabel.setBounds(srcRow.removeFromLeft(50));
+    auto recBounds = srcRow.removeFromLeft(92);
+    genRecordingButton.setBounds(recBounds);
+    srcRow.removeFromLeft(6);
+    auto outBounds = srcRow.removeFromLeft(78);
+    genOutputButton.setBounds(outBounds);
+
+    auto guardRow = area.removeFromTop(16);
+    genSourceGuardLabel.setBounds(guardRow);
+    area.removeFromTop(6);
+
+    {
+        auto headerRow = area.removeFromTop(20);
+        auto headerLeft = headerRow.removeFromLeft(juce::jmax(0, headerRow.getWidth() - 28));
+        genStylesHeaderLabel.setBounds(headerLeft);
+        genAddStyleButton.setBounds(headerRow.removeFromRight(24));
+        area.removeFromTop(6);
+    }
+
+    layoutGenStylesUI(area);
+    area.removeFromTop(4);
+
+    auto loopLabelRow = area.removeFromTop(18);
+    genLoopLabel.setBounds(loopLabelRow.removeFromLeft(220));
+    auto loopSliderRow = area.removeFromTop(22);
+    genLoopSlider.setBounds(loopSliderRow.removeFromLeft(220));
+    area.removeFromTop(8);
+
+    auto advRow = area.removeFromTop(22);
+    genAdvancedToggle.setBounds(advRow.removeFromLeft(220));
+    area.removeFromTop(6);
+    if (genAdvancedOpen)
+        layoutGenAdvancedUI(area);
+    else
+    {
+        genTempLabel.setVisible(false); genTempSlider.setVisible(false);
+        genTopKLabel.setVisible(false); genTopKSlider.setVisible(false);
+        genGuidanceLabel.setVisible(false); genGuidanceSlider.setVisible(false);
+    }
+
+    if (steeringMeanAvailable || steeringCentroidCount > 0)
+    {
+        auto steerRow = area.removeFromTop(22);
+        genSteeringToggle.setBounds(steerRow.removeFromLeft(220));
         area.removeFromTop(6);
 
-        {
-            auto headerRow = area.removeFromTop(20);
-            auto headerLeft = headerRow.removeFromLeft(juce::jmax(0, headerRow.getWidth() - 28));
-            genStylesHeaderLabel.setBounds(headerLeft);
-            genAddStyleButton.setBounds(headerRow.removeFromRight(24));
-            area.removeFromTop(6);
-        }
-
-        layoutGenStylesUI(area);
-        area.removeFromTop(4);
-
-        auto loopLabelRow = area.removeFromTop(18);
-        genLoopLabel.setBounds(loopLabelRow.removeFromLeft(220));
-        auto loopSliderRow = area.removeFromTop(22);
-        genLoopSlider.setBounds(loopSliderRow.removeFromLeft(220));
-        area.removeFromTop(8);
-
-        auto advRow = area.removeFromTop(22);
-        genAdvancedToggle.setBounds(advRow.removeFromLeft(220));
-        area.removeFromTop(6);
-        if (genAdvancedOpen)
-            layoutGenAdvancedUI(area);
+        if (genSteeringOpen)
+            layoutGenSteeringUI(area);
         else
         {
-            genTempLabel.setVisible(false); genTempSlider.setVisible(false);
-            genTopKLabel.setVisible(false); genTopKSlider.setVisible(false);
-            genGuidanceLabel.setVisible(false); genGuidanceSlider.setVisible(false);
-        }
-
-        if (steeringMeanAvailable || steeringCentroidCount > 0)
-        {
-            auto steerRow = area.removeFromTop(22);
-            genSteeringToggle.setBounds(steerRow.removeFromLeft(220));
-            area.removeFromTop(6);
-
-            if (genSteeringOpen)
-                layoutGenSteeringUI(area);
-            else
-            {
-                genMeanLabel.setVisible(false);
-                genMeanSlider.setVisible(false);
-                genCentroidsHeaderLabel.setVisible(false);
-                for (auto* l : genCentroidLabels)  if (l) l->setVisible(false);
-                for (auto* s : genCentroidSliders) if (s) s->setVisible(false);
-            }
-        }
-        else
-        {
-            genSteeringToggle.setBounds(0, 0, 0, 0);
             genMeanLabel.setVisible(false);
             genMeanSlider.setVisible(false);
             genCentroidsHeaderLabel.setVisible(false);
             for (auto* l : genCentroidLabels)  if (l) l->setVisible(false);
             for (auto* s : genCentroidSliders) if (s) s->setVisible(false);
         }
-
-        auto genRow = area.removeFromTop(28);
-        genGenerateButton.setBounds(genRow.removeFromLeft(220));
-        area.removeFromTop(10);
-
-        const int contentH = area.getY() + 16;
-        dariusGenerationContent->setSize(contentW, juce::jmax(contentH, 620));
     }
+    else
+    {
+        genSteeringToggle.setBounds(0, 0, 0, 0);
+        genMeanLabel.setVisible(false);
+        genMeanSlider.setVisible(false);
+        genCentroidsHeaderLabel.setVisible(false);
+        for (auto* l : genCentroidLabels)  if (l) l->setVisible(false);
+        for (auto* s : genCentroidSliders) if (s) s->setVisible(false);
+    }
+
+    area.removeFromTop(6);
+    return area.getY();
 }
 
 void DariusUI::setBackendUrl(const juce::String& url)

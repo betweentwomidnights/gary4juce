@@ -31,7 +31,7 @@ public:
     void stopHealthChecks();
 
     // Service type enum for different ports
-    enum class ServiceType { Gary, Jerry, Terry, Carey, Foundation, SA3, Yuey };
+    enum class ServiceType { Gary, Jerry, Terry, Carey, Foundation, SA3, Yuey, Darius };
 
     struct LocalServiceHealthSnapshot
     {
@@ -43,6 +43,7 @@ public:
         bool foundationOnline = false;
         bool sa3Online = false;
         bool yueyOnline = false;
+        bool dariusOnline = false;
         juce::int64 updatedAtMs = 0;
 
         int getOnlineCount() const
@@ -50,7 +51,7 @@ public:
             return (garyOnline ? 1 : 0) + (terryOnline ? 1 : 0)
                 + (jerryOnline ? 1 : 0) + (careyOnline ? 1 : 0)
                 + (foundationOnline ? 1 : 0) + (sa3Online ? 1 : 0)
-                + (yueyOnline ? 1 : 0);
+                + (yueyOnline ? 1 : 0) + (dariusOnline ? 1 : 0);
         }
     };
 
@@ -169,6 +170,8 @@ public:
     bool getRetryAvailable() const { return retryAvailable.load(); }
 
     double getCurrentBPM() const { return currentBPM.load(); }
+    int getDariusBeatsPerBar() const { return dariusBeatsPerBar.load(); }
+    double getDariusBeatBpm() const { return dariusBeatBpm.load(); }
 
     // Carey lyrics persistence - one shared lyrics text across all tabs (message thread only)
     void setCareyLyrics(const juce::String& text) { careyLyrics = text; DBG("[carey-processor] lyrics saved: '" + text.substring(0, 40) + "'"); }
@@ -250,6 +253,8 @@ private:
     int maxRecordingSamples = 0;  // Will be calculated based on sample rate
 
     std::atomic<double> currentBPM{ 120.0 };  // Thread-safe BPM storage
+    std::atomic<int> dariusBeatsPerBar{ 0 };
+    std::atomic<double> dariusBeatBpm{ 0.0 };
 
     // Session ID for undo functionality (persists even when UI is destroyed)
     juce::String currentSessionId;

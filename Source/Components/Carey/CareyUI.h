@@ -708,6 +708,7 @@ private:
     void setCurrentSubTabInternal(SubTab tab, bool notify);
     void updateSubTabButtonStyles();
     void updateContentLayout();
+    int layoutContent(int contentWidth);
     void setLegoControlsVisible(bool shouldBeVisible);
     void setCompleteControlsVisible(bool shouldBeVisible);
     void updateCompleteModelControls(bool notify);
