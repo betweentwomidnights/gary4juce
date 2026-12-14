@@ -116,25 +116,27 @@ DariusMrt3UI::DariusMrt3UI()
     defaultsButton.onClick = [this] { resetSound(); };
     content.addChildComponent(defaultsButton);
 
+    // The same pattern as the other tabs: the field shows the last seed, greyed
+    // out, until "use seed" is ticked.
     content.addChildComponent(styleLabel(seedLabel, "seed"));
-    seedEditor.setMultiLine(false);
-    seedEditor.setInputRestrictions(10, "0123456789");
-    seedEditor.setTextToShowWhenEmpty("new each time", juce::Colour(0xff666666));
-    seedEditor.setTooltip("the same seed and settings repeat a take");
-    seedEditor.onTextChange = [this]
+    useSeedToggle.setButtonText("use seed");
+    useSeedToggle.setTooltip("when enabled, submit the seed value below instead of a random seed");
+    useSeedToggle.setColour(juce::ToggleButton::textColourId, juce::Colour(0xffcccccc));
+    useSeedToggle.setColour(juce::ToggleButton::tickColourId, Theme::Colors::Darius);
+    useSeedToggle.onClick = [this]
     {
-        // Typing a seed means using it.
-        if (seedEditor.getText().isNotEmpty())
-            keepSeedButton.setToggleState(true, juce::dontSendNotification);
+        updateSeedEditor();
         stateChanged();
     };
+    content.addChildComponent(useSeedToggle);
+    seedEditor.setMultiLine(false);
+    seedEditor.setInputRestrictions(10, "0123456789");
+    seedEditor.setTextToShowWhenEmpty("random", juce::Colour(0xff666666));
+    seedEditor.setTooltip("fills in with the seed darius just used - tick \"use seed\" to run that one again "
+                          "with the same source and settings");
+    seedEditor.onTextChange = [this] { stateChanged(); };
     content.addChildComponent(seedEditor);
-    keepSeedButton.setButtonText("keep");
-    keepSeedButton.setColour(juce::ToggleButton::textColourId, juce::Colour(0xffcccccc));
-    keepSeedButton.setColour(juce::ToggleButton::tickColourId, Theme::Colors::Darius);
-    keepSeedButton.setTooltip("keep this seed. otherwise each generate rolls a new one");
-    keepSeedButton.onClick = [this] { stateChanged(); };
-    content.addChildComponent(keepSeedButton);
+    updateSeedEditor();
 
     setupSoundSlider(styleGuidanceSlider, styleGuidanceLabel, "style guidance", -1.0, 4.0, 0.2, defaultStyleGuidance,
                      "how firmly MRT3 follows the styles");
@@ -236,9 +238,9 @@ int DariusMrt3UI::layoutContent(int width)
 
         row = area.removeFromTop(kRowHeight);
         seedLabel.setBounds(row.removeFromLeft(100));
-        seedEditor.setBounds(row.removeFromLeft(120));
-        row.removeFromLeft(8);
-        keepSeedButton.setBounds(row.removeFromLeft(80));
+        useSeedToggle.setBounds(row.removeFromLeft(92));
+        row.removeFromLeft(6);
+        seedEditor.setBounds(row.removeFromLeft(juce::jmin(160, row.getWidth())));
         area.removeFromTop(6);
 
         for (auto [slider, label] : { std::pair { &styleGuidanceSlider, &styleGuidanceLabel },
@@ -339,7 +341,7 @@ void DariusMrt3UI::setAdvancedOpen(bool open)
 {
     advancedOpen = open;
     for (auto* component : std::initializer_list<juce::Component*> {
-             &defaultsButton, &seedLabel, &seedEditor, &keepSeedButton,
+             &defaultsButton, &seedLabel, &seedEditor, &useSeedToggle,
              &styleGuidanceLabel, &styleGuidanceSlider, &audioGuidanceLabel, &audioGuidanceSlider,
              &roleGuidanceLabel, &roleGuidanceSlider, &temperatureLabel, &temperatureSlider,
              &topKLabel, &topKSlider })
@@ -357,10 +359,17 @@ void DariusMrt3UI::resetSound()
     stateChanged();
 }
 
+void DariusMrt3UI::updateSeedEditor()
+{
+    const bool on = useSeedToggle.getToggleState();
+    seedEditor.setEnabled(on);
+    seedEditor.setAlpha(on ? 1.0f : 0.45f);
+}
+
 void DariusMrt3UI::addSoundSettings(juce::DynamicObject& request)
 {
     auto seed = static_cast<juce::uint32>(juce::jlimit<juce::int64>(0, 0xffffffffLL, seedEditor.getText().getLargeIntValue()));
-    if (!keepSeedButton.getToggleState() || seedEditor.isEmpty())
+    if (!useSeedToggle.getToggleState() || seedEditor.isEmpty())
     {
         seed = static_cast<juce::uint32>(juce::Random::getSystemRandom().nextInt());
         seedEditor.setText(juce::String(static_cast<juce::int64>(seed)), juce::dontSendNotification);
@@ -509,7 +518,7 @@ juce::String DariusMrt3UI::serializeState() const
     state->setProperty("styles", styles);
     state->setProperty("advancedOpen", advancedOpen);
     state->setProperty("seed", seedEditor.getText());
-    state->setProperty("keepSeed", keepSeedButton.getToggleState());
+    state->setProperty("useSeed", useSeedToggle.getToggleState());
     state->setProperty("styleGuidance", styleGuidanceSlider.getValue());
     state->setProperty("audioGuidance", audioGuidanceSlider.getValue());
     state->setProperty("roleGuidance", roleGuidanceSlider.getValue());
@@ -551,7 +560,8 @@ void DariusMrt3UI::restoreState(const juce::String& json)
     restore(topKSlider, "topK");
     seedEditor.setText(state.getProperty("seed", {}).toString().retainCharacters("0123456789").substring(0, 10),
                        juce::dontSendNotification);
-    keepSeedButton.setToggleState(static_cast<bool>(state.getProperty("keepSeed", false)), juce::dontSendNotification);
+    useSeedToggle.setToggleState(static_cast<bool>(state.getProperty("useSeed", false)), juce::dontSendNotification);
+    updateSeedEditor();
     updateEnablement();
     setAdvancedOpen(static_cast<bool>(state.getProperty("advancedOpen", false)));
 }
