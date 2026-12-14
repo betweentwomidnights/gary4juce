@@ -16,7 +16,7 @@
 #include <vector>
 
 // MRT3 renders an accompaniment for a whole recording in one request to the
-// Darius server that gary4local runs. Unlike MRT1 there's no backend to set
+// darius server that gary4local runs. Unlike MRT1 there's no backend to set
 // up and no model to warm: gary4local starts the server and holds the model.
 class DariusMrt3UI : public juce::Component
 {

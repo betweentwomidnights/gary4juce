@@ -215,7 +215,7 @@ Recommended hardware:
 
 - 10 GB+ GPU VRAM minimum
 - 16 GB+ recommended for heavier local models
-- 24 GB+ recommended for Darius-style separate backends
+- 24 GB+ recommended for darius-style separate backends
 
 ### SA3 backend
 
@@ -229,15 +229,15 @@ or the local gary4local service on Windows, Linux or macOS:
 
 Public upstream repo: https://github.com/stability-ai/stable-audio-3
 
-### Darius backend
+### darius backend
 
-Darius is too heavy to run alongside the other gary4local services.
+darius is too heavy to run alongside the other gary4local services.
 
 Easiest path: duplicate this Hugging Face Space:
 
 https://huggingface.co/spaces/thecollabagepatch/magenta-retry
 
-Use an L40s or A100-class runtime. Enter the duplicated Space URL in the Darius
+Use an L40s or A100-class runtime. Enter the duplicated Space URL in the darius
 tab.
 
 Local Docker option:

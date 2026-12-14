@@ -50,7 +50,7 @@ namespace DariusRender
         const auto header = "X-MRT-Settings: " + juce::URL::addEscapeChars(juce::JSON::toString(request, true), false);
         if (header.getNumBytesAsUTF8() >= 8192)
         {
-            result.error = "Darius style prompts are too long";
+            result.error = "darius style prompts are too long";
             return result;
         }
 
@@ -64,22 +64,22 @@ namespace DariusRender
             .withResponseHeaders(&responseHeaders);
         auto stream = ServiceRequests::open(endpoint.withPOSTData(input), options);
         if (result.status == 503)
-            result.error = "Darius is busy";
+            result.error = "darius is busy";
         else if (result.status == 0)
-            result.error = "Darius could not connect";
+            result.error = "darius could not connect";
         else if (result.status == 400 && stream != nullptr)
-            result.error = "Darius: " + stream->readEntireStreamAsString().trim();
+            result.error = "darius: " + stream->readEntireStreamAsString().trim();
         else if (result.status != 200)
-            result.error = "Darius render failed (HTTP " + juce::String(result.status) + ")";
+            result.error = "darius render failed (HTTP " + juce::String(result.status) + ")";
         else if (stream == nullptr || !responseHeaders["Content-Type"].startsWithIgnoreCase("audio/wav"))
-            result.error = "Darius returned an invalid WAV response";
+            result.error = "darius returned an invalid WAV response";
         else
         {
             stream->readIntoMemoryBlock(result.wav, maxOutputBytes + 1);
             const auto expected = responseHeaders["Content-Length"].getLargeIntValue();
             if (result.wav.getSize() > maxOutputBytes || result.wav.getSize() <= 44
                 || (expected > 0 && result.wav.getSize() != static_cast<size_t>(expected)))
-                result.error = "Darius returned an incomplete or oversized WAV";
+                result.error = "darius returned an incomplete or oversized WAV";
             result.primedFrames = responseHeaders["X-MRT-Primed-Frames"].getIntValue();
             result.truncatedSeconds = responseHeaders["X-MRT-Truncated-Seconds"].getIntValue();
         }
@@ -87,7 +87,7 @@ namespace DariusRender
     }
 
     // ---- the remote backend ----------------------------------------------------------
-    // The hosted Darius takes the same settings, but a render waits its turn on a
+    // The hosted darius takes the same settings, but a render waits its turn on a
     // shared GPU and can outlast a proxy's request limit, so it is a job: submit,
     // poll, then download the result.
 

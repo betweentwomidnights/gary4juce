@@ -1522,7 +1522,7 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
 
     dariusUI->onAudioSourceChanged = [this](bool useRecording)
     {
-        DBG("Darius generation source set to " + juce::String(useRecording ? "Recording" : "Output"));
+        DBG("darius generation source set to " + juce::String(useRecording ? "Recording" : "Output"));
         setTerryAudioSource(useRecording);
     };
 
@@ -2665,7 +2665,7 @@ void Gary4juceAudioProcessorEditor::switchToTab(ModelTab tab)
         }
     }
 
-    // Darius controls visibility
+    // darius controls visibility
     const bool showDarius = (tab == ModelTab::Darius);
     showDariusSubTab(showDarius);
 
@@ -2710,7 +2710,7 @@ void Gary4juceAudioProcessorEditor::switchToTab(ModelTab tab)
         yueyHelpButton.setVisible(showYuey);
     }
 
-    DBG("Switched to tab: " + juce::String(showGary ? "Gary" : (showJerry ? "Jerry" : (showCarey ? "Carey" : (showYuey ? "Yuey" : (showTerry ? "Terry" : "Darius"))))));
+    DBG("Switched to tab: " + juce::String(showGary ? "Gary" : (showJerry ? "Jerry" : (showCarey ? "Carey" : (showYuey ? "Yuey" : (showTerry ? "Terry" : "darius"))))));
 
     // Force a complete relayout to position help icons correctly. The automation lanes panel
     // shows only on the SA3 tab, so this can also resize the editor.
@@ -2880,7 +2880,7 @@ void Gary4juceAudioProcessorEditor::timerCallback()
     // Track BPM for carey requests
     currentCareyBpm = currentBPM;
 
-    // Darius progress polling cadence (every ~250ms)
+    // darius progress polling cadence (every ~250ms)
     if (dariusIsPollingProgress) {
         if (++dariusProgressPollTick >= 5) { // 5 * 50ms = 250ms
             dariusProgressPollTick = 0;
@@ -6291,7 +6291,7 @@ juce::String Gary4juceAudioProcessorEditor::getGenAudioFilePath() const
 {
     const bool useRec = audioProcessor.getTransformRecording(); // shared Terry flag
     const auto audioFile = useRec ? getGaryBufferFile() : getGaryOutputFile();
-    DBG("Darius generate path: " + audioFile.getFullPathName());
+    DBG("darius generate path: " + audioFile.getFullPathName());
     return audioFile.getFullPathName();
 }
 
@@ -6418,7 +6418,7 @@ void Gary4juceAudioProcessorEditor::postDariusAccompaniment(const juce::File& so
         });
     };
 
-    // A local /render answers only when it's done. Meanwhile Darius reports the
+    // A local /render answers only when it's done. Meanwhile darius reports the
     // render's progress in /health, so poll that for the progress bar. The remote
     // render is a job whose polls carry its progress instead.
     if (!remote)
@@ -6458,8 +6458,8 @@ void Gary4juceAudioProcessorEditor::postDariusAccompaniment(const juce::File& so
         }
         catch (const std::exception& e)
         {
-            DBG("Darius render: " + juce::String(e.what()));
-            result.error = "Darius render failed";
+            DBG("darius render: " + juce::String(e.what()));
+            result.error = "darius render failed";
         }
         rendering->store(false);
         juce::MessageManager::callAsync([asyncAlive, editor, generationToken, result = std::move(result)]()
@@ -6476,7 +6476,7 @@ void Gary4juceAudioProcessorEditor::postDariusAccompaniment(const juce::File& so
             const bool saved = result.error.isEmpty()
                 && editor->saveGeneratedAudio(result.wav, juce::var(response.release()));
             if (!saved)
-                editor->showStatusMessage(result.error.isNotEmpty() ? result.error : "could not save the Darius WAV");
+                editor->showStatusMessage(result.error.isNotEmpty() ? result.error : "could not save the darius WAV");
             else if (result.truncatedSeconds > 0)
                 editor->showStatusMessage("darius accompanied the first " + juce::String(result.truncatedSeconds)
                                           + " seconds (its limit)", 6000);
@@ -7543,7 +7543,7 @@ double Gary4juceAudioProcessorEditor::getCurrentModelInputLimit() const
         case ModelTab::Jerry: return jerrySubTab == JerrySubTab::SA3
             ? getSA3MaximumDurationSeconds() : (jerrySubTab == JerrySubTab::Foundation ? 240.0 : 0.0);
         case ModelTab::Yuey: return currentYueyMidiSelected ? 0.0 : 240.0;
-        default: return 0.0;   // Darius already creates its short, bar-aligned context copy.
+        default: return 0.0;   // darius already creates its short, bar-aligned context copy.
     }
 }
 
@@ -9674,7 +9674,7 @@ void Gary4juceAudioProcessorEditor::layoutModelSection(juce::Rectangle<int> sect
         }
     }
 
-    // Darius sub-tab row, laid out like Jerry's
+    // darius sub-tab row, laid out like Jerry's
     if (currentTab == ModelTab::Darius)
     {
         auto subTabRow = tabSectionBounds.removeFromTop(24);

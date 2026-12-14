@@ -1524,7 +1524,7 @@ void YueyUI::setTranscriptionMode(const juce::String& mode)
 void YueyUI::setAudioSourceRecording(bool recording)
 {
     // Programmatic synchronization is deliberately notification-free. The
-    // editor fans the shared source state out to Terry, SA3, Darius, and Yuey;
+    // editor fans the shared source state out to Terry, SA3, darius, and Yuey;
     // calling back from here would recursively re-enter that fan-out.
     audioSourceRecording = recording;
     updateSourceState();

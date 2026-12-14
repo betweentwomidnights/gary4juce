@@ -10,7 +10,7 @@ namespace
     constexpr int kOuterMargin = 12;
     constexpr int kRowHeight = 24;
 
-    // Labels shown, and the role names the Darius server takes.
+    // Labels shown, and the role names the darius server takes.
     const juce::StringArray roleLabels { "bass", "drums", "other", "bass + drums",
                                          "bass + other", "drums + other", "all parts" };
     const juce::StringArray roleIds { "bass", "drums", "other", "bass+drums",

@@ -345,7 +345,7 @@ private:
     std::unique_ptr<JerryUI> jerryUI;
     std::unique_ptr<SA3UI> sa3UI;
 
-    // Add Darius tab button (with other tab buttons)
+    // Add darius tab button (with other tab buttons)
     CustomButton dariusTabButton;
 
     std::unique_ptr<DariusUI> dariusUI;          // MRT1, through a backend you run
@@ -355,7 +355,7 @@ private:
     juce::String dariusBackendUrl = "https://thecollabagepatch-magenta-retry.hf.space";
     bool dariusConnected = false;
 
-    // --- Darius model/config helper (first network helper)
+    // --- darius model/config helper (first network helper)
     void fetchDariusConfig();
     void handleDariusConfigResponse(const juce::String& responseText, int statusCode);
 
@@ -364,7 +364,7 @@ private:
     void checkDariusHealth();
     void handleDariusHealthResponse(const juce::String& response, bool connectionSucceeded);
 
-    // --- Darius: checkpoints & select ---
+    // --- darius: checkpoints & select ---
     void fetchDariusCheckpoints(const juce::String& repo, const juce::String& revision);
     void handleDariusCheckpointsResponse(const juce::String& responseText, int statusCode);
     void postDariusSelect(const juce::var& requestObj);
