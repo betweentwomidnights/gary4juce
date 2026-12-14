@@ -5,6 +5,8 @@
 #include "../../Utils/ScrollingPanel.h"
 #include "../../Utils/Theme.h"
 
+#include <algorithm>
+
 namespace
 {
     constexpr int kOuterMargin = 12;
@@ -16,6 +18,34 @@ namespace
     const juce::StringArray roleIds { "bass", "drums", "other", "bass+drums",
                                       "bass+other", "drums+other", "bass+drums+other" };
     constexpr int primeChoices[] { 0, 1, 2, 4 };
+
+    // Each role's bit: bass 1, drums 2, other 4, in roleIds order.
+    constexpr int roleBits[] { 1, 2, 4, 3, 5, 6, 7 };
+
+    // What the dice offers, the same list as MRTIPlug2Demo's. Instruments are
+    // only offered for a part MRT3 is playing, so drums rolls drum styles.
+    struct Suggestion { int category; int roles; const char* text; };
+    constexpr Suggestion suggestions[] {
+        {0, 1, "Bass guitar"}, {0, 1, "Upright bass"}, {0, 1, "Synth bass"},
+        {0, 1, "Round electric bass with syncopated plucks"}, {0, 1, "Deep dub sub-bass"},
+        {0, 1, "Warm upright jazz bass"}, {0, 1, "Rubbery analog synth bass"},
+        {0, 2, "Congas"}, {0, 2, "Tambourine"}, {0, 2, "Brush kit"},
+        {0, 2, "Roomy acoustic kit with ghost snares"}, {0, 2, "Brushed snare and soft ride cymbal"},
+        {0, 2, "Punchy drum machine with tight hats"}, {0, 2, "Hand percussion and shakers"},
+        {0, 4, "Saxophone"}, {0, 4, "Breathy tenor saxophone"}, {0, 4, "Alto saxophone solo"},
+        {0, 4, "Trumpet"}, {0, 4, "Muted trumpet solo"}, {0, 4, "Trombone"},
+        {0, 4, "Flute"}, {0, 4, "Clarinet"}, {0, 4, "Oboe"},
+        {0, 4, "Violin"}, {0, 4, "Pizzicato cello"}, {0, 4, "Harp"},
+        {0, 4, "Felt piano"}, {0, 4, "Hammond organ"}, {0, 4, "Vibraphone"},
+        {0, 4, "Fingerpicked nylon-string guitar"}, {0, 4, "Slide guitar"}, {0, 4, "Analog synth lead"},
+        {0, 4, "Warm Rhodes chords"}, {0, 4, "Airy flute counter-melody"},
+        {0, 4, "Soft analog pads"}, {0, 4, "Muted brass stabs"},
+        {1, 7, "Dreamy and spacious with a soft touch"}, {1, 7, "Dark, driving, and syncopated"},
+        {1, 7, "Laid-back, dusty, and intimate"}, {1, 7, "Bright, playful, and bouncy"},
+        {1, 7, "Loose and warm with a live-room feel"}, {1, 7, "Tense and sparse with lots of space"},
+        {2, 7, "Liquid drum and bass"}, {2, 7, "Broken-beat neo-soul"}, {2, 7, "UK garage two-step"},
+        {2, 7, "Dub reggae"}, {2, 7, "Disco funk"}, {2, 7, "Ambient jazz"}, {2, 7, "Downtempo trip-hop"}
+    };
 
     // MRT3's recommended values. The guidance ranges and steps are the ones it was trained on.
     constexpr double defaultStyleGuidance = 1.4, defaultAudioGuidance = 0.6, defaultRoleGuidance = 3.6;
@@ -292,7 +322,7 @@ void DariusMrt3UI::addStyleRow(const juce::String& text, double weight)
     row.dice->setButtonStyle(CustomButton::ButtonStyle::Darius);
     row.dice->setTooltip("roll a style");
     auto* dice = row.dice.get();
-    row.dice->onClick = [this, editor] { editor->setText(prompts.getNextCyclingStyle(), juce::sendNotification); };
+    row.dice->onClick = [this, editor] { rollStyle(editor); };
     row.dice->onPaint = [dice](juce::Graphics& g, juce::Rectangle<int> bounds)
     {
         drawDice(g, bounds.toFloat().reduced(1), dice->isMouseOver(), dice->isDown());
@@ -460,6 +490,38 @@ void DariusMrt3UI::setVisibleForTab(bool visible)
 {
     setVisible(visible);
     if (visible) toFront(false);
+}
+
+void DariusMrt3UI::rollStyle(CustomTextEditor* editor)
+{
+    auto row = std::find_if(styleRows.begin(), styleRows.end(),
+                            [editor](const StyleRow& candidate) { return candidate.text.get() == editor; });
+    if (row == styleRows.end())
+        return;
+
+    const int role = roleBits[juce::jlimit(0, roleIds.size() - 1, roleBox.getSelectedId() - 1)];
+    const int category = row->diceCategory;
+    row->diceCategory = (category + 1) % 3;
+
+    // Prefer a style no row is using; failing that, anything but this row's own.
+    const auto inUse = [this](const char* text)
+    {
+        return std::any_of(styleRows.begin(), styleRows.end(),
+                           [text](const StyleRow& other) { return other.text->getText() == text; });
+    };
+    std::vector<const char*> choices;
+    for (const auto& suggestion : suggestions)
+        if (suggestion.category == category && (suggestion.roles & role) && !inUse(suggestion.text))
+            choices.push_back(suggestion.text);
+    if (choices.empty())
+        for (const auto& suggestion : suggestions)
+            if (suggestion.category == category && (suggestion.roles & role) && editor->getText() != suggestion.text)
+                choices.push_back(suggestion.text);
+    if (choices.empty())
+        return;
+
+    editor->setText(choices[(size_t) juce::Random::getSystemRandom().nextInt((int) choices.size())],
+                    juce::sendNotification);
 }
 
 juce::String DariusMrt3UI::getRole() const
