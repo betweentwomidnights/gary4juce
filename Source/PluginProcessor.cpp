@@ -318,6 +318,8 @@ juce::String Gary4juceAudioProcessor::buildServiceUrl(bool usingLocalhost, const
             return "https://g4l.thecollabagepatch.com/sa3" + endpoint;
         case ServiceType::Yuey:
             return "https://g4l.thecollabagepatch.com/yuey" + endpoint;
+        case ServiceType::Darius:
+            return "https://g4l.thecollabagepatch.com/darius" + endpoint;
         default:
             return "https://g4l.thecollabagepatch.com" + endpoint;
     }

@@ -6213,8 +6213,9 @@ void Gary4juceAudioProcessorEditor::updateDariusSubTabStates()
         ? CustomButton::ButtonStyle::Darius : CustomButton::ButtonStyle::Inactive);
     dariusSubTabMRT1.setButtonStyle(dariusSubTab == DariusSubTab::MRT1
         ? CustomButton::ButtonStyle::Darius : CustomButton::ButtonStyle::Inactive);
-    dariusSubTabMRT3.setTooltip(audioProcessor.getIsUsingLocalhost() && !localDariusOnline
-        ? "MRT3 " + getLocalServiceLabel(ServiceType::Darius) + " offline"
+    dariusSubTabMRT3.setTooltip(!audioProcessor.getIsUsingLocalhost()
+        ? juce::String("magenta-realtime 3 on the remote backend")
+        : !localDariusOnline ? "MRT3 " + getLocalServiceLabel(ServiceType::Darius) + " offline"
         : juce::String("magenta-realtime 3, run by gary4local"));
 }
 
@@ -6223,13 +6224,17 @@ void Gary4juceAudioProcessorEditor::updateDariusMrt3Status()
     if (!dariusMrt3UI)
         return;
 
-    // MRT3 has no hosted backend: it always runs in gary4local, on this computer
-    // or on the one gary4juce is paired with.
+    // MRT3 runs on the remote backend or in gary4local, on this computer or on the
+    // one gary4juce is paired with. Only gary4local has a health to watch here: the
+    // remote one says it is down when a render is submitted.
+    if (!audioProcessor.getIsUsingLocalhost())
+    {
+        dariusMrt3UI->setServerStatus({}, "the remote backend");
+        return;
+    }
     const auto location = getLocalServiceLabel(ServiceType::Darius);
     juce::String problem;
-    if (!audioProcessor.getIsUsingLocalhost())
-        problem = "MRT3 runs in gary4local. switch the backend to local";
-    else if (!localDariusOnline)
+    if (!localDariusOnline)
         problem = "start darius in gary4local (" + location + ")";
     dariusMrt3UI->setServerStatus(problem, location);
 }
@@ -6350,7 +6355,7 @@ void Gary4juceAudioProcessorEditor::onClickDariusMrt3Generate()
     if (!ensureGaryDataDirectoryAvailable())
         return;
     updateDariusMrt3Status();
-    if (!audioProcessor.getIsUsingLocalhost() || !localDariusOnline)
+    if (audioProcessor.getIsUsingLocalhost() && !localDariusOnline)
     {
         showStatusMessage("start darius in gary4local first");
         return;
@@ -6367,6 +6372,8 @@ void Gary4juceAudioProcessorEditor::onClickDariusMrt3Generate()
 
 void Gary4juceAudioProcessorEditor::postDariusAccompaniment(const juce::File& source)
 {
+    const bool remote = !audioProcessor.getIsUsingLocalhost();
+    const auto base = getServiceUrl(ServiceType::Darius, {});
     const auto endpoint = juce::URL(getServiceUrl(ServiceType::Darius, "/render"));
     const auto request = DariusRender::settings(dariusMrt3UI->getRole(), dariusMrt3UI->getStyles(),
                                                 dariusMrt3UI->getPrimeBars(),
@@ -6389,47 +6396,65 @@ void Gary4juceAudioProcessorEditor::postDariusAccompaniment(const juce::File& so
     auto* editor = this;
     const auto rendering = std::make_shared<std::atomic<bool>>(true);
 
-    // /render answers only when it's done. Meanwhile Darius reports the
-    // render's progress in /health, so poll that for the progress bar.
-    const auto health = juce::URL(getServiceUrl(ServiceType::Darius, "/health"));
-    juce::Thread::launch([asyncAlive, editor, generationToken, health, rendering]()
+    // Shows a render's percent, which never goes back, and any status line.
+    const auto report = [asyncAlive, editor, generationToken](int percent, const juce::String& status)
     {
-        while (rendering->load())
+        juce::MessageManager::callAsync([asyncAlive, editor, generationToken, percent, status]()
         {
-            int status = 0;
-            const auto options = juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress)
-                .withConnectionTimeoutMs(2000)
-                .withStatusCode(&status);
-            const auto stream = ServiceRequests::open(health, options);
-            const auto progress = stream != nullptr && status == 200
-                ? juce::JSON::parse(stream->readEntireStreamAsString()).getProperty("progress", {}) : juce::var();
-            if (progress.isObject() && rendering->load())
-            {
-                // 100% waits for the WAV to arrive and be saved.
-                const int percent = juce::jlimit(0, 99, static_cast<int>(progress.getProperty("percent", 0)));
-                juce::MessageManager::callAsync([asyncAlive, editor, generationToken, percent]()
-                {
-                    const auto alive = asyncAlive.lock();
-                    if (alive == nullptr || !alive->load(std::memory_order_acquire)
-                        || !editor->isGenerationAsyncWorkCurrent(generationToken)
-                        || !editor->dariusMrt3Generating || percent <= editor->targetProgress)
-                        return;
-                    editor->lastKnownProgress = editor->generationProgress;
-                    editor->targetProgress = percent;
-                    editor->smoothProgressAnimation = true;
-                });
-            }
-            for (int i = 0; i < 10 && rendering->load(); ++i)
-                juce::Thread::sleep(50);
-        }
-    });
+            const auto alive = asyncAlive.lock();
+            if (alive == nullptr || !alive->load(std::memory_order_acquire)
+                || !editor->isGenerationAsyncWorkCurrent(generationToken)
+                || !editor->dariusMrt3Generating)
+                return;
+            if (status.isNotEmpty())
+                editor->showStatusMessage(status, 5000);
+            // 100% waits for the audio to arrive and be saved.
+            const int clamped = juce::jmin(99, percent);
+            if (clamped <= editor->targetProgress)
+                return;
+            editor->lastKnownProgress = editor->generationProgress;
+            editor->targetProgress = clamped;
+            editor->smoothProgressAnimation = true;
+        });
+    };
 
-    juce::Thread::launch([asyncAlive, editor, generationToken, endpoint, source, request, rendering]()
+    // A local /render answers only when it's done. Meanwhile Darius reports the
+    // render's progress in /health, so poll that for the progress bar. The remote
+    // render is a job whose polls carry its progress instead.
+    if (!remote)
+    {
+        const auto health = juce::URL(getServiceUrl(ServiceType::Darius, "/health"));
+        juce::Thread::launch([health, rendering, report]()
+        {
+            while (rendering->load())
+            {
+                int status = 0;
+                const auto options = juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress)
+                    .withConnectionTimeoutMs(2000)
+                    .withStatusCode(&status);
+                const auto stream = ServiceRequests::open(health, options);
+                const auto progress = stream != nullptr && status == 200
+                    ? juce::JSON::parse(stream->readEntireStreamAsString()).getProperty("progress", {}) : juce::var();
+                if (progress.isObject() && rendering->load())
+                    report(juce::jmax(0, static_cast<int>(progress.getProperty("percent", 0))), {});
+                for (int i = 0; i < 10 && rendering->load(); ++i)
+                    juce::Thread::sleep(50);
+            }
+        });
+    }
+
+    juce::Thread::launch([asyncAlive, editor, generationToken, endpoint, base, remote, report, source, request, rendering]()
     {
         DariusRender::Result result;
         try
         {
-            result = DariusRender::render(endpoint, source, request);
+            const auto abandoned = [asyncAlive]
+            {
+                const auto alive = asyncAlive.lock();
+                return alive == nullptr || !alive->load(std::memory_order_acquire);
+            };
+            result = remote ? DariusRender::renderRemote(base, source, request, report, abandoned)
+                            : DariusRender::render(endpoint, source, request);
         }
         catch (const std::exception& e)
         {
@@ -6452,6 +6477,9 @@ void Gary4juceAudioProcessorEditor::postDariusAccompaniment(const juce::File& so
                 && editor->saveGeneratedAudio(result.wav, juce::var(response.release()));
             if (!saved)
                 editor->showStatusMessage(result.error.isNotEmpty() ? result.error : "could not save the Darius WAV");
+            else if (result.truncatedSeconds > 0)
+                editor->showStatusMessage("darius accompanied the first " + juce::String(result.truncatedSeconds)
+                                          + " seconds (its limit)", 6000);
             editor->finishDariusAccompaniment(saved);
         });
     });
