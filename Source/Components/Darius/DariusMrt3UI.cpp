@@ -177,8 +177,12 @@ void DariusMrt3UI::resized()
     auto area = getLocalBounds();
     titleBounds = area.removeFromTop(28).reduced(kOuterMargin, 0);
     titleLabel.setBounds(titleBounds);
-    statusLabel.setBounds(area.removeFromTop(18).reduced(kOuterMargin, 0));
-    area.removeFromTop(6);
+    // The status line only takes room when it has something to say.
+    if (statusLabel.isVisible())
+    {
+        statusLabel.setBounds(area.removeFromTop(18).reduced(kOuterMargin, 0));
+        area.removeFromTop(6);
+    }
 
     auto footer = area.removeFromBottom(ScrollingPanel::kFooterHeight);
     generateButton.setBounds(footer.withSizeKeepingCentre(juce::jmin(220, footer.getWidth() - 2 * kOuterMargin),
@@ -399,8 +403,17 @@ void DariusMrt3UI::setServerStatus(const juce::String& problem, const juce::Stri
         return;
     serverProblem = problem;
     serverLocation = location;
-    statusLabel.setText(problem.isNotEmpty() ? problem : "ready on " + location, juce::dontSendNotification);
+    // No location means there's nothing to report when all is well (the remote
+    // backend), so the line goes away.
+    const auto text = problem.isNotEmpty() ? problem
+                    : location.isNotEmpty() ? "ready on " + location : juce::String();
+    statusLabel.setText(text, juce::dontSendNotification);
     statusLabel.setColour(juce::Label::textColourId, problem.isNotEmpty() ? juce::Colours::orange : juce::Colours::green);
+    if (statusLabel.isVisible() != text.isNotEmpty())
+    {
+        statusLabel.setVisible(text.isNotEmpty());
+        resized();
+    }
     updateEnablement();
 }
 

@@ -6229,7 +6229,7 @@ void Gary4juceAudioProcessorEditor::updateDariusMrt3Status()
     // remote one says it is down when a render is submitted.
     if (!audioProcessor.getIsUsingLocalhost())
     {
-        dariusMrt3UI->setServerStatus({}, "the remote backend");
+        dariusMrt3UI->setServerStatus({}, {});
         return;
     }
     const auto location = getLocalServiceLabel(ServiceType::Darius);
