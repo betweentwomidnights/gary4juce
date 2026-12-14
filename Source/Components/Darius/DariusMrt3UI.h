@@ -10,7 +10,6 @@
 #include "../Base/CustomSlider.h"
 #include "../Base/CustomTextEditor.h"
 #include "../../Utils/CustomLookAndFeel.h"
-#include "MagentaPrompts.h"
 
 #include <functional>
 #include <vector>
@@ -62,9 +61,11 @@ private:
         std::unique_ptr<CustomSlider> weight;
         std::unique_ptr<CustomButton> dice;
         std::unique_ptr<CustomButton> remove;
+        int diceCategory = 0; // instrument, mood, genre in turn
     };
 
     void addStyleRow(const juce::String& text, double weight);
+    void rollStyle(CustomTextEditor* editor);
     void setupSoundSlider(CustomSlider& slider, juce::Label& label, const juce::String& name,
                           double min, double max, double step, double fallback, const juce::String& tip);
     void setAdvancedOpen(bool open);
@@ -109,7 +110,6 @@ private:
     CustomButton generateButton;
     juce::Label hintLabel;
 
-    MagentaPrompts prompts;
     juce::String serverProblem { "checking gary4local..." };
     juce::String serverLocation;
     double hostBeatBpm = 0.0;
