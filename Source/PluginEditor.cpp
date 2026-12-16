@@ -3884,6 +3884,14 @@ void Gary4juceAudioProcessorEditor::handlePollingResponse(const juce::String& re
                     DBG("Queue status found - Status: " + queueStatus + ", Message: " + queueMessage);
                 }
 
+                // Older ACE Music servers report session status without queue metadata or percentages.
+                if (!hasValidQueueStatus && getActiveOp() == ActiveOp::AceMusicGenerate)
+                {
+                    const auto status = responseObj->getProperty("status").toString();
+                    hasValidQueueStatus = status == "queued" || status == "running";
+                    isQueuedForProcessing = status == "queued";
+                }
+
                 // Update stall detection tracking
                 auto currentTime = juce::Time::getCurrentTime().toMilliseconds();
 
