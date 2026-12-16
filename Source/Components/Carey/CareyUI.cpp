@@ -2,7 +2,149 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 #include "CareyUI.h"
+#include "../Yuey/YueyUI.h"
 #include "../../Utils/ScrollingPanel.h"
+
+AceMusicUI::AceMusicUI()
+{
+    YueyUI::populateKeyMenus(keyRoot, keyMode);
+    for (const auto* item : { "4/4", "3/4", "6/8", "12/8", "5/4", "7/8" })
+        meter.addItem(item, meter.getNumItems() + 1);
+    meter.setSelectedId(1, juce::dontSendNotification);
+    for (const int count : { 2, 4, 8, 16, 32, 64 })
+        bars.addItem(juce::String(count), count);
+    bars.setSelectedId(8, juce::dontSendNotification);
+    keyRoot.onChange = [this] { updateControls(); };
+    planning.setTooltip("Have Flash write an ABC score using your tempo and key. When off, a selected key uses the same chord progressions as YuE.");
+    instrumental.setToggleState(true, juce::dontSendNotification);
+    instrumental.onClick = [this] { updateControls(); };
+    bpm.setRange(40.0, 300.0, 0.01);
+    bpm.setValue(120.0, false);
+    hostTempo.setTooltip("Project tempo. Change it in the DAW.");
+    hostTempo.setJustificationType(juce::Justification::centred);
+    hostBpm = 0.0;
+    setHostBpm(120.0);
+    keyLabel.setText("key / scale", juce::dontSendNotification);
+    meterLabel.setText("meter", juce::dontSendNotification);
+    barsLabel.setText("bars", juce::dontSendNotification);
+    tempoLabel.setText("tempo", juce::dontSendNotification);
+    for (auto* editor : { &prompt, &lyrics })
+    {
+        editor->setMultiLine(true);
+        editor->setReturnKeyStartsNewLine(true);
+        editor->setScrollbarsShown(true);
+    }
+    prompt.setTextToShowWhenEmpty("Describe the music", Theme::Colors::TextSecondary);
+    lyrics.setTextToShowWhenEmpty("Lyrics (optional)", Theme::Colors::TextSecondary);
+    prompt.onTextChange = [this] { updateControls(); };
+    generate.setButtonText("generate");
+    generate.setButtonStyle(CustomButton::ButtonStyle::Standard);
+    generate.onClick = [this] { if (onGenerate) onGenerate(); };
+    for (auto* child : { static_cast<juce::Component*>(&prompt), static_cast<juce::Component*>(&lyrics),
+                        static_cast<juce::Component*>(&keyRoot), static_cast<juce::Component*>(&keyMode),
+                        static_cast<juce::Component*>(&meter), static_cast<juce::Component*>(&bars),
+                        static_cast<juce::Component*>(&bpm), static_cast<juce::Component*>(&hostTempo),
+                        static_cast<juce::Component*>(&keyLabel), static_cast<juce::Component*>(&meterLabel),
+                        static_cast<juce::Component*>(&barsLabel), static_cast<juce::Component*>(&tempoLabel),
+                        static_cast<juce::Component*>(&planning), static_cast<juce::Component*>(&instrumental),
+                        static_cast<juce::Component*>(&generate) })
+        addAndMakeVisible(*child);
+    bpm.setVisible(standalone);
+    hostTempo.setVisible(!standalone);
+    updateControls();
+}
+
+void AceMusicUI::resized()
+{
+    auto area = getLocalBounds().reduced(16, 6);
+    prompt.setBounds(area.removeFromTop(74));
+    area.removeFromTop(8);
+    auto labels = area.removeFromTop(18);
+    auto options = area.removeFromTop(30);
+    const auto column = options.getWidth() / 6;
+    const auto keyWidth = options.getWidth() * 45 / 100;
+    tempoLabel.setBounds(labels.removeFromLeft(column));
+    auto tempo = options.removeFromLeft(column).reduced(3, 0);
+    bpm.setBounds(tempo);
+    hostTempo.setBounds(tempo);
+    keyLabel.setBounds(labels.removeFromLeft(keyWidth));
+    auto key = options.removeFromLeft(keyWidth);
+    keyRoot.setBounds(key.removeFromLeft(keyWidth / 2).reduced(2, 0));
+    keyMode.setBounds(key.reduced(2, 0));
+    meterLabel.setBounds(labels.removeFromLeft(labels.getWidth() / 2));
+    barsLabel.setBounds(labels);
+    meter.setBounds(options.removeFromLeft(options.getWidth() / 2).reduced(3, 0));
+    bars.setBounds(options.reduced(3, 0));
+    area.removeFromTop(6);
+    auto toggles = area.removeFromTop(28);
+    planning.setBounds(toggles.removeFromLeft(160));
+    instrumental.setBounds(toggles);
+    if (!getInstrumental())
+        lyrics.setBounds(area.removeFromTop(70));
+    area.removeFromTop(8);
+    generate.setBounds(area.removeFromTop(32).withSizeKeepingCentre(140, 32));
+}
+
+void AceMusicUI::setHostBpm(double value)
+{
+    if (!(value > 0.0) || juce::approximatelyEqual(hostBpm, value))
+        return;
+    hostBpm = value;
+    const int decimals = juce::approximatelyEqual(value, std::round(value)) ? 0 : 2;
+    hostTempo.setText(juce::String(value, decimals) + " bpm", juce::dontSendNotification);
+}
+
+void AceMusicUI::setGenerationAvailable(bool available, bool running)
+{
+    if (online == available && generating == running)
+        return;
+    online = available;
+    generating = running;
+    updateControls();
+}
+
+void AceMusicUI::updateControls()
+{
+    keyMode.setEnabled(keyRoot.getSelectedId() != 1);
+    lyrics.setVisible(!getInstrumental());
+    generate.setEnabled(online && !generating && getPrompt().isNotEmpty());
+    generate.setTooltip(online ? juce::String() : "Start ACE Music in gary4local using the local backend.");
+    resized();
+}
+
+juce::String AceMusicUI::getKey() const { return YueyUI::selectedKey(keyRoot, keyMode); }
+
+double AceMusicUI::getBpm() const { return standalone ? bpm.getValue() : hostBpm; }
+
+juce::var AceMusicUI::saveState() const
+{
+    auto state = std::make_unique<juce::DynamicObject>();
+    state->setProperty("prompt", getPrompt());
+    state->setProperty("lyrics", getLyrics());
+    state->setProperty("key", getKey());
+    state->setProperty("bpm", bpm.getValue());
+    state->setProperty("meter", meter.getSelectedId());
+    state->setProperty("bars", getBars());
+    state->setProperty("plan", getModelPlanning());
+    state->setProperty("instrumental", getInstrumental());
+    return state.release();
+}
+
+void AceMusicUI::restoreState(const juce::var& value)
+{
+    const auto* state = value.getDynamicObject();
+    if (state == nullptr)
+        return;
+    prompt.setText(state->getProperty("prompt").toString(), false);
+    lyrics.setText(state->getProperty("lyrics").toString(), false);
+    YueyUI::selectKey(keyRoot, keyMode, state->getProperty("key").toString());
+    bpm.setValue(static_cast<double>(state->getProperty("bpm")), false);
+    meter.setSelectedId(static_cast<int>(state->getProperty("meter")), juce::dontSendNotification);
+    bars.setSelectedId(static_cast<int>(state->getProperty("bars")), juce::dontSendNotification);
+    planning.setToggleState(static_cast<bool>(state->getProperty("plan")), juce::dontSendNotification);
+    instrumental.setToggleState(static_cast<bool>(state->getProperty("instrumental")), juce::dontSendNotification);
+    updateControls();
+}
 
 namespace
 {

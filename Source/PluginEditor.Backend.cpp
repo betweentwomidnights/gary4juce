@@ -22,6 +22,7 @@ Gary4juceAudioProcessor::ServiceType Gary4juceAudioProcessorEditor::toProcessorS
         case ServiceType::SA3:        return Gary4juceAudioProcessor::ServiceType::SA3;
         case ServiceType::Yuey:       return Gary4juceAudioProcessor::ServiceType::Yuey;
         case ServiceType::Darius:     return Gary4juceAudioProcessor::ServiceType::Darius;
+        case ServiceType::AceMusic:   return Gary4juceAudioProcessor::ServiceType::AceMusic;
         default:                      return Gary4juceAudioProcessor::ServiceType::Gary;
     }
 }
@@ -498,6 +499,7 @@ bool Gary4juceAudioProcessorEditor::isLocalServiceOnline(ServiceType service) co
     case ServiceType::SA3:        return localSA3Online;
     case ServiceType::Yuey:       return localYueyOnline;
     case ServiceType::Darius:     return localDariusOnline;
+    case ServiceType::AceMusic:   return localAceMusicOnline;
     }
     return false;
 }
@@ -513,7 +515,7 @@ Gary4juceAudioProcessorEditor::ServiceType Gary4juceAudioProcessorEditor::getAct
             return ServiceType::SA3;
         return ServiceType::Jerry;
     case ModelTab::Terry:  return ServiceType::Terry;
-    case ModelTab::Carey:  return ServiceType::Carey;
+    case ModelTab::Carey:  return careyShowsAceMusic ? ServiceType::AceMusic : ServiceType::Carey;
     case ModelTab::Yuey:   return ServiceType::Yuey;
     case ModelTab::Darius:
         // MRT1 runs on a backend of the user's, not in gary4local.
@@ -546,7 +548,7 @@ bool Gary4juceAudioProcessorEditor::isServiceReachable(ServiceType service) cons
 {
     if (audioProcessor.getIsUsingLocalhost())
         return isLocalServiceOnline(service);
-    return isConnected; // remote backend — single endpoint serves all
+    return service != ServiceType::AceMusic && isConnected;
 }
 
 void Gary4juceAudioProcessorEditor::resetLocalServiceHealthSnapshot()
@@ -558,6 +560,7 @@ void Gary4juceAudioProcessorEditor::resetLocalServiceHealthSnapshot()
     localFoundationOnline = false;
     localSA3Online = false;
     localYueyOnline = false;
+    localAceMusicOnline = false;
     localDariusOnline = false;
     localOnlineCount = 0;
     localListenerAnswered = false;
@@ -582,6 +585,7 @@ void Gary4juceAudioProcessorEditor::restoreLocalServiceHealthSnapshot()
     localFoundationOnline = snapshot.foundationOnline;
     localSA3Online = snapshot.sa3Online;
     localYueyOnline = snapshot.yueyOnline;
+    localAceMusicOnline = snapshot.aceMusicOnline;
     localDariusOnline = snapshot.dariusOnline;
     localOnlineCount = snapshot.getOnlineCount();
     localHealthLastPollMs = snapshot.updatedAtMs;
@@ -602,12 +606,13 @@ void Gary4juceAudioProcessorEditor::applyLocalServiceHealthResult(
     case ServiceType::SA3:        localSA3Online = online; break;
     case ServiceType::Yuey:       localYueyOnline = online; break;
     case ServiceType::Darius:     localDariusOnline = online; break;
+    case ServiceType::AceMusic:   localAceMusicOnline = online; break;
     }
 
     localOnlineCount = (localGaryOnline ? 1 : 0) + (localTerryOnline ? 1 : 0)
         + (localJerryOnline ? 1 : 0) + (localCareyOnline ? 1 : 0)
         + (localFoundationOnline ? 1 : 0) + (localSA3Online ? 1 : 0)
-        + (localYueyOnline ? 1 : 0) + (localDariusOnline ? 1 : 0);
+        + (localYueyOnline ? 1 : 0) + (localDariusOnline ? 1 : 0) + (localAceMusicOnline ? 1 : 0);
 
     Gary4juceAudioProcessor::LocalServiceHealthSnapshot snapshot;
     snapshot.valid = true;
@@ -618,6 +623,7 @@ void Gary4juceAudioProcessorEditor::applyLocalServiceHealthResult(
     snapshot.foundationOnline = localFoundationOnline;
     snapshot.sa3Online = localSA3Online;
     snapshot.yueyOnline = localYueyOnline;
+    snapshot.aceMusicOnline = localAceMusicOnline;
     snapshot.dariusOnline = localDariusOnline;
     snapshot.updatedAtMs = juce::Time::getCurrentTime().toMilliseconds();
     audioProcessor.setLocalServiceHealthSnapshot(snapshot);
@@ -635,7 +641,7 @@ void Gary4juceAudioProcessorEditor::applyLocalServiceHealthResult(
     if (service == ServiceType::Jerry && online && currentTab == ModelTab::Jerry)
         fetchJerryAvailableModels();
 
-    if (service == ServiceType::Carey && currentTab == ModelTab::Carey
+    if (service == ServiceType::Carey && currentTab == ModelTab::Carey && !careyShowsAceMusic
         && (statusChanged || online))
     {
         refreshCareyAvailableLoras(statusChanged);
@@ -703,11 +709,7 @@ void Gary4juceAudioProcessorEditor::triggerLocalServiceHealthPoll(bool force)
     const auto host = audioProcessor.getLocalHost();
     // Through gary4local's listener every service answers on one port, under its own prefix.
     const bool viaListener = audioProcessor.isUsingListener();
-    static constexpr ServiceType services[] = {
-        ServiceType::Gary, ServiceType::Terry, ServiceType::Jerry, ServiceType::Carey,
-        ServiceType::Foundation, ServiceType::SA3, ServiceType::Yuey, ServiceType::Darius
-    };
-    static constexpr int probeCount = static_cast<int>(std::size(services));
+    static constexpr int probeCount = static_cast<int>(std::size(localServices));
 
     auto launchProbe = [asyncAlive, editor, pollNonce, completedProbes, listenerAnswered, host, viaListener](
         ServiceType service, int port)
@@ -751,7 +753,7 @@ void Gary4juceAudioProcessorEditor::triggerLocalServiceHealthPoll(bool force)
     const auto activeService = getActiveLocalService();
     launchProbe(activeService, Gary4juceAudioProcessor::getLocalServicePort(toProcessorService(activeService)));
 
-    for (const auto service : services)
+    for (const auto service : localServices)
         if (service != activeService)
             launchProbe(service, Gary4juceAudioProcessor::getLocalServicePort(toProcessorService(service)));
 }

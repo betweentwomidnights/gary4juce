@@ -64,6 +64,9 @@ public:
     juce::String getKey() const;
     bool isKeyNone() const;
     void setKey(const juce::String& key);
+    static void populateKeyMenus(juce::ComboBox& root, juce::ComboBox& mode);
+    static juce::String selectedKey(const juce::ComboBox& root, const juce::ComboBox& mode);
+    static void selectKey(juce::ComboBox& root, juce::ComboBox& mode, const juce::String& key);
     juce::String getMeter() const;
     void setMeter(const juce::String& meter);
 

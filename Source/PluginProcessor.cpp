@@ -307,6 +307,9 @@ juce::String Gary4juceAudioProcessor::buildServiceUrl(bool usingLocalhost, const
             + juce::String(getLocalServicePort(service)) + endpoint;
     }
 
+    // ACE Music is installed as a local service.
+    if (service == ServiceType::AceMusic)
+        return {};
     // Remote backend
     switch (service)
     {
@@ -337,6 +340,7 @@ int Gary4juceAudioProcessor::getLocalServicePort(ServiceType service)
         case ServiceType::SA3:        return 8006;
         case ServiceType::Yuey:       return 8007;
         case ServiceType::Darius:     return 8008;
+        case ServiceType::AceMusic:   return 8009;
         default:                      return 8000;
     }
 }
@@ -493,6 +497,7 @@ juce::String Gary4juceAudioProcessor::getListenerRoute(ServiceType service)
         case ServiceType::Foundation: return "foundation";
         case ServiceType::SA3:        return "sa3";
         case ServiceType::Yuey:       return "yuey";
+        case ServiceType::AceMusic:   return "acemusic";
         case ServiceType::Darius:     return "darius";
         default:                      return "gary";
     }

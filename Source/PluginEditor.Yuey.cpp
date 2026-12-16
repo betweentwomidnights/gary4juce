@@ -180,7 +180,8 @@ juce::String makeYueyScaffoldAbc(double bpm,
                                  const juce::String& key,
                                  const juce::String& meter,
                                  int bars,
-                                 int variation)
+                                 int variation,
+                                 bool fractionalBpm = false)
 {
     const bool minor = yueyKeyIsMinor(key);
     const int tonic = yueyTonicPitchClass(key);
@@ -206,7 +207,9 @@ juce::String makeYueyScaffoldAbc(double bpm,
     out.add("T:");
     out.add("M:" + juce::String(num) + "/" + juce::String(den));
     out.add("L:1/16");
-    out.add("Q:1/4=" + juce::String(tempo));
+    const auto bpmText = fractionalBpm ? juce::String(bpm, 4).trimCharactersAtEnd("0").trimCharactersAtEnd(".")
+                                       : juce::String(tempo);
+    out.add("Q:1/4=" + bpmText);
     out.add("V: Vocal clef=treble name=\"Vocal Melody\" snm=\"Vocal\"");
     out.add("V: Ins clef=treble name=\"Ins Melody\" snm=\"Inst.\"");
     out.add("K:" + yueyAbcKey(tonic, minor));
@@ -481,7 +484,7 @@ void Gary4juceAudioProcessorEditor::sendToYuey()
         addYueyStyle(*payload);
         addYueySampling(*payload, currentYueyLetYueyPlan);
 
-        submitYueyJson("/generate", juce::JSON::toString(juce::var(payload.get())),
+        submitSongJson("/generate", juce::JSON::toString(juce::var(payload.get())),
                         ActiveOp::YueyGenerate, "creating with yuey");
         return;
     }
@@ -532,7 +535,7 @@ void Gary4juceAudioProcessorEditor::sendToYuey()
         juce::DynamicObject::Ptr transcription = new juce::DynamicObject();
         transcription->setProperty("audio_data", encodedAudio);
         transcription->setProperty("transcription_mode", currentYueyTranscriptionMode);
-        submitYueyJson("/transcribe", juce::JSON::toString(juce::var(transcription.get())),
+        submitSongJson("/transcribe", juce::JSON::toString(juce::var(transcription.get())),
                         remixing ? ActiveOp::YueyRemixTranscribe : ActiveOp::YueyScoreTranscribe,
                         remixing ? "transcribing score for remix" : "transcribing score for continuation");
         return;
@@ -551,7 +554,7 @@ void Gary4juceAudioProcessorEditor::sendToYuey()
     payload->setProperty("use_continuation_adapter", true);
     payload->setProperty("seed", yueyUI != nullptr ? yueyUI->getSeed() : -1);
     addYueySampling(*payload, false);
-    submitYueyJson("/continue", juce::JSON::toString(juce::var(payload.get())),
+    submitSongJson("/continue", juce::JSON::toString(juce::var(payload.get())),
                     ActiveOp::YueyContinue, "continuing from source audio");
 }
 
@@ -597,7 +600,7 @@ void Gary4juceAudioProcessorEditor::continueYueyFromTranscription(const juce::St
 
     if (adoptPlan)
         applyYueyPlanMetadata(renderAbc);
-    submitYueyJson("/generate", juce::JSON::toString(juce::var(payload.get())),
+        submitSongJson("/generate", juce::JSON::toString(juce::var(payload.get())),
                     ActiveOp::YueyContinue,
                     adoptPlan ? "continuing from transcribed score" : "continuing from your midi");
 }
@@ -619,7 +622,7 @@ void Gary4juceAudioProcessorEditor::remixYueyFromTranscription(const juce::Strin
     addYueyStyle(*payload);
     addYueySampling(*payload, false);
     applyYueyPlanMetadata(renderAbc);
-    submitYueyJson("/generate", juce::JSON::toString(juce::var(payload.get())),
+    submitSongJson("/generate", juce::JSON::toString(juce::var(payload.get())),
                   ActiveOp::YueyRemix, "remixing from transcribed score");
 }
 
@@ -804,16 +807,74 @@ void Gary4juceAudioProcessorEditor::sendYueyMidi(bool remixing)
     payload->setProperty("seed", yueyUI != nullptr ? yueyUI->getSeed() : -1);
     addYueyStyle(*payload);
     addYueySampling(*payload, false);
-    submitYueyJson("/generate", juce::JSON::toString(juce::var(payload.get())),
+    submitSongJson("/generate", juce::JSON::toString(juce::var(payload.get())),
                    ActiveOp::YueyRemix, "rendering your midi");
 }
 
-void Gary4juceAudioProcessorEditor::submitYueyJson(const juce::String& endpoint,
+void Gary4juceAudioProcessorEditor::generateAceMusic()
+{
+    if (!aceMusicUI || isGenerating || !isServiceReachable(ServiceType::AceMusic))
+        return;
+    const auto prompt = aceMusicUI->getPrompt();
+    if (prompt.isEmpty())
+        return;
+
+    if (!juce::JUCEApplicationBase::isStandaloneApp())
+        aceMusicUI->setHostBpm(audioProcessor.getCurrentBPM());
+    const auto bpm = aceMusicUI->getBpm();
+    const auto key = aceMusicUI->getKey();
+    const auto meter = aceMusicUI->getMeter();
+    const auto meterNumerator = meter.upToFirstOccurrenceOf("/", false, false).getIntValue();
+    const auto meterDenominator = meter.fromFirstOccurrenceOf("/", false, false).getIntValue();
+    const auto bars = aceMusicUI->getBars();
+    const auto duration = 240.0 * bars * meterNumerator / (bpm * meterDenominator);
+    if (!std::isfinite(duration) || duration <= 0.0 || duration > 600.0 || bpm > 400.0)
+    {
+        showStatusMessage("choose a valid tempo and bar count for ACE Music", 5000);
+        return;
+    }
+
+    auto payload = std::make_unique<juce::DynamicObject>();
+    payload->setProperty("prompt", prompt);
+    payload->setProperty("bpm", bpm);
+    payload->setProperty("meter", meterNumerator);
+    payload->setProperty("meter_denominator", meterDenominator);
+    // Compute the length locally so the same meter works with older servers.
+    payload->setProperty("duration", duration);
+    payload->setProperty("instrumental", aceMusicUI->getInstrumental());
+    if (!aceMusicUI->getInstrumental())
+        payload->setProperty("lyrics", aceMusicUI->getLyrics());
+    payload->setProperty("seed", -1);
+    if (key != "none")
+        payload->setProperty("key", key);
+    if (aceMusicUI->getModelPlanning())
+    {
+        payload->setProperty("generate_score", true);
+    }
+    else if (key != "none")
+    {
+        const auto variation = juce::Random::getSystemRandom().nextInt(
+            yueyScaffoldVariationCount(yueyKeyIsMinor(key)));
+        payload->setProperty("abc", makeYueyScaffoldAbc(bpm, key, meter, bars, variation, true));
+    }
+    submitSongJson("/generate", juce::JSON::toString(juce::var(payload.release())),
+                   ActiveOp::AceMusicGenerate, "creating with ACE Music");
+}
+
+void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
                                                    const juce::String& json,
                                                    ActiveOp operation,
                                                    const juce::String& activity)
 {
-    const auto requestUrl = getServiceUrl(ServiceType::Yuey, endpoint);
+    const bool aceMusic = operation == ActiveOp::AceMusicGenerate;
+    const auto service = aceMusic ? ServiceType::AceMusic : ServiceType::Yuey;
+    const juce::String name = aceMusic ? "ACE Music" : "yuey";
+    const auto requestUrl = getServiceUrl(service, endpoint);
+    const auto request = juce::JSON::parse(json);
+    const auto* requestObject = request.getDynamicObject();
+    const bool needsValidatedPlanning = aceMusic && requestObject
+        && static_cast<bool>(requestObject->getProperty("generate_score"));
+    const auto propsUrl = needsValidatedPlanning ? getServiceUrl(service, "/props") : juce::String();
     setActiveOp(operation);
     isGenerating = true;
     isCurrentlyQueued = true;
@@ -828,28 +889,38 @@ void Gary4juceAudioProcessorEditor::submitYueyJson(const juce::String& endpoint,
     repaint();
 
     const auto generationToken = beginGenerationAsyncWork();
-    captureGenerationRequest(generationToken, "yuey", endpoint, juce::JSON::parse(json));
+    captureGenerationRequest(generationToken, aceMusic ? "acemusic" : "yuey", endpoint, request);
     const std::weak_ptr<std::atomic<bool>> asyncAlive = editorAsyncAlive;
     auto* editor = this;
 
-    juce::Thread::launch([asyncAlive, editor, generationToken, requestUrl, json, activity]()
+    juce::Thread::launch([asyncAlive, editor, generationToken, requestUrl, propsUrl, json, activity, name]()
     {
         juce::String responseText;
         int statusCode = 0;
+        bool planningSupported = propsUrl.isEmpty();
         try
         {
-            auto postUrl = juce::URL(requestUrl).withPOSTData(json);
             auto options = juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress)
                 .withConnectionTimeoutMs(20000)
                 .withStatusCode(&statusCode)
                 .withExtraHeaders("Content-Type: application/json\r\nAccept: application/json");
-            if (auto stream = ServiceRequests::open(postUrl, options))
-                responseText = stream->readEntireStreamAsString();
+            if (propsUrl.isNotEmpty())
+            {
+                if (auto stream = ServiceRequests::open(juce::URL(propsUrl), options))
+                {
+                    const auto props = juce::JSON::parse(stream->readEntireStreamAsString());
+                    if (const auto* object = props.getDynamicObject())
+                        planningSupported = static_cast<bool>(object->getProperty("validated_score_planning"));
+                }
+            }
+            if (planningSupported)
+                if (auto stream = ServiceRequests::open(juce::URL(requestUrl).withPOSTData(json), options))
+                    responseText = stream->readEntireStreamAsString();
         }
         catch (...) {}
 
         juce::MessageManager::callAsync([asyncAlive, editor, generationToken,
-                                         responseText, statusCode, activity]()
+                                         responseText, statusCode, activity, name, planningSupported]()
         {
             const auto alive = asyncAlive.lock();
             if (alive == nullptr || !alive->load(std::memory_order_acquire)) return;
@@ -867,6 +938,11 @@ void Gary4juceAudioProcessorEditor::submitYueyJson(const juce::String& endpoint,
                 editor->repaint();
             };
 
+            if (!planningSupported)
+            {
+                fail("Let ACE Music plan needs the updated ACE Music server");
+                return;
+            }
             if (statusCode < 200 || statusCode >= 300 || responseText.isEmpty())
             {
                 // yuey explains a refusal in its error field, such as a source
@@ -877,12 +953,12 @@ void Gary4juceAudioProcessorEditor::submitYueyJson(const juce::String& endpoint,
                 if (statusCode >= 400 && statusCode < 500 && statusCode != 401
                     && reason.isNotEmpty())
                 {
-                    fail("yuey refused the request");
-                    editor->showGaryNotice("yuey", reason);
+                    fail(name + " refused the request");
+                    editor->showGaryNotice(name, reason);
                     return;
                 }
-                fail(statusCode > 0 ? "yuey submit failed (HTTP " + juce::String(statusCode) + ")"
-                                    : "yuey backend not responding");
+                fail(statusCode > 0 ? name + " submit failed (HTTP " + juce::String(statusCode) + ")"
+                                    : name + " backend not responding");
                 return;
             }
 
@@ -892,14 +968,14 @@ void Gary4juceAudioProcessorEditor::submitYueyJson(const juce::String& endpoint,
             {
                 const auto error = object != nullptr ? yueyErrorText(object)
                                                      : juce::String("invalid response");
-                fail("yuey error: " + (error.isEmpty() ? juce::String("unknown error") : error));
+                fail(name + " error: " + (error.isEmpty() ? juce::String("unknown error") : error));
                 return;
             }
 
             const auto sessionId = object->getProperty("session_id").toString();
             if (sessionId.isEmpty())
             {
-                fail("yuey response missing session id");
+                fail(name + " response missing session id");
                 return;
             }
 
@@ -2620,7 +2696,7 @@ void Gary4juceAudioProcessorEditor::renderYueyScore(const juce::String& abc, boo
     addYueyStyle(*payload, true);
     addYueySampling(*payload, false);
 
-    submitYueyJson("/generate", juce::JSON::toString(juce::var(payload.get())),
+    submitSongJson("/generate", juce::JSON::toString(juce::var(payload.get())),
                    ActiveOp::YueyGenerate, "rendering the edited score");
 }
 

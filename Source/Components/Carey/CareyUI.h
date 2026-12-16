@@ -17,6 +17,38 @@
 #include <functional>
 #include <vector>
 
+class AceMusicUI final : public juce::Component
+{
+public:
+    AceMusicUI();
+    void resized() override;
+    void setHostBpm(double bpm);
+    void setGenerationAvailable(bool online, bool generating);
+    juce::String getPrompt() const { return prompt.getText().trim(); }
+    juce::String getLyrics() const { return lyrics.getText().trim(); }
+    juce::String getKey() const;
+    juce::String getMeter() const { return meter.getText(); }
+    double getBpm() const;
+    int getBars() const { return bars.getSelectedId(); }
+    bool getInstrumental() const { return instrumental.getToggleState(); }
+    bool getModelPlanning() const { return planning.getToggleState(); }
+    juce::var saveState() const;
+    void restoreState(const juce::var&);
+    std::function<void()> onGenerate;
+
+private:
+    void updateControls();
+    const bool standalone = juce::JUCEApplicationBase::isStandaloneApp();
+    double hostBpm = 120.0;
+    bool online = false, generating = false;
+    CustomTextEditor prompt, lyrics;
+    CustomComboBox keyRoot, keyMode, meter, bars;
+    BpmControl bpm;
+    juce::Label hostTempo, keyLabel, meterLabel, barsLabel, tempoLabel;
+    juce::ToggleButton planning { "Let ACE Music plan" }, instrumental { "instrumental" };
+    CustomButton generate;
+};
+
 class CareyUI : public juce::Component
 {
 private:

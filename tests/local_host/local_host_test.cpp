@@ -182,6 +182,7 @@ int main() {
         processor.setLocalHost({});
         check(processor.getServiceUrl(Service::Gary, "/health") == "http://localhost:8000/health", "default gary url");
         check(processor.getServiceUrl(Service::Yuey, "") == "http://localhost:8007", "default yuey url");
+        check(processor.getServiceUrl(Service::AceMusic, "") == "http://localhost:8009", "default ACE Music url");
         check(processor.getServiceUrl(Service::Foundation, "") == "http://localhost:8015", "default foundation url");
 
         processor.setUsingLocalhost(false);
@@ -219,7 +220,7 @@ int main() {
     // token only changes them for another computer in local mode.
     {
         const Service services[] = { Service::Gary, Service::Terry, Service::Jerry, Service::Carey,
-                                     Service::Foundation, Service::SA3, Service::Yuey };
+                                     Service::Foundation, Service::SA3, Service::Yuey, Service::AceMusic };
         const juce::String hosts[] = { "", "192.168.1.50", "spark-c7ca", "[fd7a:115c:a1e0::1]" };
         const juce::String endpoints[] = { "", "/health", "/generate", "/poll_status/abc?x=1" };
         auto v507 = [](bool local, const juce::String& host, Service service, const juce::String& endpoint) {
@@ -231,6 +232,7 @@ int main() {
                 case Service::Foundation: return "https://g4l.thecollabagepatch.com/foundation" + endpoint;
                 case Service::SA3:        return "https://g4l.thecollabagepatch.com/sa3" + endpoint;
                 case Service::Yuey:       return "https://g4l.thecollabagepatch.com/yuey" + endpoint;
+                case Service::AceMusic:   return juce::String();
                 default:                  return "https://g4l.thecollabagepatch.com" + endpoint;
             }
         };
@@ -250,7 +252,7 @@ int main() {
                             : before;
                         check(withToken == expected, "with a token " + before + " -> " + expected + " (got " + withToken + ")");
                     }
-        check(combinations == 2 * 4 * 7 * 4, "every url combination checked");
+        check(combinations == 2 * 4 * 8 * 4, "every url combination checked");
     }
     check(Gary4juceAudioProcessor::getListenerRoute(Service::Gary) == "gary"
           && Gary4juceAudioProcessor::getListenerRoute(Service::Terry) == "terry"
@@ -258,7 +260,8 @@ int main() {
           && Gary4juceAudioProcessor::getListenerRoute(Service::Carey) == "carey"
           && Gary4juceAudioProcessor::getListenerRoute(Service::Foundation) == "foundation"
           && Gary4juceAudioProcessor::getListenerRoute(Service::SA3) == "sa3"
-          && Gary4juceAudioProcessor::getListenerRoute(Service::Yuey) == "yuey",
+          && Gary4juceAudioProcessor::getListenerRoute(Service::Yuey) == "yuey"
+          && Gary4juceAudioProcessor::getListenerRoute(Service::AceMusic) == "acemusic",
           "listener routes are gary4local's tab names");
 
     // The token goes to the listener on the configured host and nowhere else.

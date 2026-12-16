@@ -31,7 +31,7 @@ public:
     void stopHealthChecks();
 
     // Service type enum for different ports
-    enum class ServiceType { Gary, Jerry, Terry, Carey, Foundation, SA3, Yuey, Darius };
+    enum class ServiceType { Gary, Jerry, Terry, Carey, Foundation, SA3, Yuey, Darius, AceMusic };
 
     struct LocalServiceHealthSnapshot
     {
@@ -43,6 +43,7 @@ public:
         bool foundationOnline = false;
         bool sa3Online = false;
         bool yueyOnline = false;
+        bool aceMusicOnline = false;
         bool dariusOnline = false;
         juce::int64 updatedAtMs = 0;
 
@@ -51,7 +52,7 @@ public:
             return (garyOnline ? 1 : 0) + (terryOnline ? 1 : 0)
                 + (jerryOnline ? 1 : 0) + (careyOnline ? 1 : 0)
                 + (foundationOnline ? 1 : 0) + (sa3Online ? 1 : 0)
-                + (yueyOnline ? 1 : 0) + (dariusOnline ? 1 : 0);
+                + (yueyOnline ? 1 : 0) + (dariusOnline ? 1 : 0) + (aceMusicOnline ? 1 : 0);
         }
     };
 

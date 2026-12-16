@@ -296,13 +296,7 @@ YueyUI::YueyUI()
     addAndMakeVisible(planningLabel);
     // "none" sends no score and no plan, so the model writes freely, as the
     // sa3 and carey tabs leave the key out of the prompt with "none".
-    keyRootComboBox.addItem("none", 1);
-    const juce::StringArray roots { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-    for (int i = 0; i < roots.size(); ++i) keyRootComboBox.addItem(roots[i], i + 2);
-    keyRootComboBox.setSelectedId(2, juce::dontSendNotification);
-    keyModeComboBox.addItem("major", 1);
-    keyModeComboBox.addItem("minor", 2);
-    keyModeComboBox.setSelectedId(1, juce::dontSendNotification);
+    populateKeyMenus(keyRootComboBox, keyModeComboBox);
     const juce::StringArray meters { "4/4", "3/4", "6/8", "12/8", "5/4", "7/8" };
     for (int i = 0; i < meters.size(); ++i) meterComboBox.addItem(meters[i], i + 1);
     meterComboBox.setSelectedId(1, juce::dontSendNotification);
@@ -1443,9 +1437,7 @@ void YueyUI::setIsStandalone(bool standalone)
 
 juce::String YueyUI::getKey() const
 {
-    if (isKeyNone())
-        return "none";
-    return keyRootComboBox.getText().trim() + " " + keyModeComboBox.getText().trim().toLowerCase();
+    return selectedKey(keyRootComboBox, keyModeComboBox);
 }
 
 bool YueyUI::isKeyNone() const
@@ -1455,20 +1447,43 @@ bool YueyUI::isKeyNone() const
 
 void YueyUI::setKey(const juce::String& key)
 {
+    selectKey(keyRootComboBox, keyModeComboBox, key);
+}
+
+void YueyUI::populateKeyMenus(juce::ComboBox& rootMenu, juce::ComboBox& modeMenu)
+{
+    rootMenu.addItem("none", 1);
+    const juce::StringArray roots { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    for (int i = 0; i < roots.size(); ++i)
+        rootMenu.addItem(roots[i], i + 2);
+    rootMenu.setSelectedId(2, juce::dontSendNotification);
+    modeMenu.addItem("major", 1);
+    modeMenu.addItem("minor", 2);
+    modeMenu.setSelectedId(1, juce::dontSendNotification);
+}
+
+juce::String YueyUI::selectedKey(const juce::ComboBox& rootMenu, const juce::ComboBox& modeMenu)
+{
+    return rootMenu.getSelectedId() == 1 ? juce::String("none")
+                                      : rootMenu.getText().trim() + " " + modeMenu.getText().trim().toLowerCase();
+}
+
+void YueyUI::selectKey(juce::ComboBox& rootMenu, juce::ComboBox& modeMenu, const juce::String& key)
+{
     const auto clean = key.trim();
     const bool minor = clean.endsWithIgnoreCase("minor") || clean.endsWith("m");
     if (clean.equalsIgnoreCase("none"))
     {
-        keyRootComboBox.setSelectedId(1, juce::dontSendNotification);
+        rootMenu.setSelectedId(1, juce::dontSendNotification);
         return;
     }
     auto root = clean.upToFirstOccurrenceOf(" ", false, false).trim();
     if (root.length() > 1 && root.endsWith("m")) root = root.dropLastCharacters(1);
     const int wanted = yueyRootPitchClass(root);
-    for (int i = 0; i < keyRootComboBox.getNumItems(); ++i)
-        if (yueyRootPitchClass(keyRootComboBox.getItemText(i)) == wanted && wanted >= 0)
-            keyRootComboBox.setSelectedItemIndex(i, juce::dontSendNotification);
-    keyModeComboBox.setSelectedId(minor ? 2 : 1, juce::dontSendNotification);
+    for (int i = 0; i < rootMenu.getNumItems(); ++i)
+        if (yueyRootPitchClass(rootMenu.getItemText(i)) == wanted && wanted >= 0)
+            rootMenu.setSelectedItemIndex(i, juce::dontSendNotification);
+    modeMenu.setSelectedId(minor ? 2 : 1, juce::dontSendNotification);
 }
 
 juce::String YueyUI::getMeter() const

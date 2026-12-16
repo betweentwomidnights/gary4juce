@@ -130,6 +130,7 @@ private:
     bool localFoundationOnline = false;
     bool localSA3Online = false;
     bool localYueyOnline = false;
+    bool localAceMusicOnline = false;
     bool localDariusOnline = false;
     int localOnlineCount = 0;
     // gary4local's listener answered the last health poll with the token accepted, even if
@@ -145,7 +146,11 @@ private:
     CustomButton backendToggleButton;
 
     // Service type enum for URL construction (maps to processor enum)
-    enum class ServiceType { Gary, Jerry, Terry, Carey, Foundation, SA3, Yuey, Darius };
+    enum class ServiceType { Gary, Jerry, Terry, Carey, Foundation, SA3, Yuey, Darius, AceMusic };
+    inline static constexpr ServiceType localServices[] = {
+        ServiceType::Gary, ServiceType::Terry, ServiceType::Jerry, ServiceType::Carey,
+        ServiceType::Foundation, ServiceType::SA3, ServiceType::Yuey, ServiceType::Darius, ServiceType::AceMusic
+    };
 
     // Recording status (cached for UI)
     bool isRecording = false;
@@ -198,6 +203,10 @@ private:
     JerrySubTab jerrySubTab = JerrySubTab::SA3;
     enum class DariusSubTab { MRT3 = 0, MRT1 };
     DariusSubTab dariusSubTab = DariusSubTab::MRT3;
+    bool careyShowsAceMusic = false;
+    CustomButton careySubTabStep, careySubTabMusic;
+    void showCareySubTab(bool showCarey);
+    void generateAceMusic();
 
     // Tracks which operation (if any) is in-flight, independent of the visible tab.
     enum class ActiveOp
@@ -218,7 +227,8 @@ private:
         YueyRemix,
         YueyContinue,
         YueyScoreTranscribe,
-        YueyRemixTranscribe
+        YueyRemixTranscribe,
+        AceMusicGenerate
     };
 
     ModelTab currentTab = ModelTab::Terry;  // Initialize to different tab so first switchToTab() works
@@ -437,6 +447,8 @@ private:
 
     // ========== CAREY ==========
     std::unique_ptr<CareyUI> careyUI;
+    std::unique_ptr<AceMusicUI> aceMusicUI;
+    juce::var pendingAceMusicState;
     CareyUI::SubTab currentCareySubTab = CareyUI::SubTab::Lego;
     bool currentCareyLegoAdvancedOpen = false;
     bool currentCareyCompleteAdvancedOpen = false;
@@ -569,7 +581,7 @@ private:
     int currentYueyContinueBars = 8;
     juce::String currentYueyTranscriptionMode = "melody";
     void sendToYuey();
-    void submitYueyJson(const juce::String& endpoint,
+    void submitSongJson(const juce::String& endpoint,
                         const juce::String& json,
                         ActiveOp operation,
                         const juce::String& activity);

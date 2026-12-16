@@ -54,6 +54,9 @@ juce::String Gary4juceAudioProcessorEditor::serializePersistentState() const
     state->setProperty("modelTab", static_cast<int>(currentTab));
     state->setProperty("jerrySubTab", static_cast<int>(jerrySubTab));
     state->setProperty("dariusSubTab", static_cast<int>(dariusSubTab));
+    state->setProperty("careyShowsAceMusic", careyShowsAceMusic);
+    if (aceMusicUI)
+        state->setProperty("aceMusic", aceMusicUI->saveState());
     state->setProperty("inputSourceFile", lastDraggedAudioFile.getFullPathName());
     state->setProperty("standaloneBpm", currentStandaloneBpm);
 
@@ -299,6 +302,14 @@ void Gary4juceAudioProcessorEditor::restorePersistentState(const juce::String& j
         readInt("jerrySubTab", static_cast<int>(JerrySubTab::SA3))));
     dariusSubTab = static_cast<DariusSubTab>(juce::jlimit(0, 1,
         readInt("dariusSubTab", static_cast<int>(DariusSubTab::MRT3))));
+    careyShowsAceMusic = readBool("careyShowsAceMusic", false);
+    if (has("aceMusic"))
+    {
+        if (aceMusicUI)
+            aceMusicUI->restoreState(get("aceMusic"));
+        else
+            pendingAceMusicState = get("aceMusic");
+    }
     const auto inputSourcePath = readString("inputSourceFile", {});
     if (inputSourcePath.isNotEmpty())
         lastDraggedAudioFile = juce::File(inputSourcePath);
@@ -1000,6 +1011,27 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
             switchToTab(ModelTab::Carey);
         };
     addAndMakeVisible(careyTabButton);
+    careySubTabStep.setButtonText("ACE-Step");
+    careySubTabMusic.setButtonText("ACE Music");
+    careySubTabStep.onClick = [this]
+    {
+        careyShowsAceMusic = false;
+        showCareySubTab(true);
+        refreshCareyAvailableLoras(true);
+        updateAllGenerationButtonStates();
+        resized();
+        repaint();
+    };
+    careySubTabMusic.onClick = [this]
+    {
+        careyShowsAceMusic = true;
+        showCareySubTab(true);
+        updateAllGenerationButtonStates();
+        resized();
+        repaint();
+    };
+    addChildComponent(careySubTabStep);
+    addChildComponent(careySubTabMusic);
 
     yueyTabButton.setButtonText("yuey");
     yueyTabButton.setButtonStyle(CustomButton::ButtonStyle::Inactive);
@@ -1549,6 +1581,11 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
     // ========== CAREY UI ==========
     careyUI = std::make_unique<CareyUI>();
     addAndMakeVisible(*careyUI);
+    aceMusicUI = std::make_unique<AceMusicUI>();
+    aceMusicUI->restoreState(pendingAceMusicState);
+    pendingAceMusicState = juce::var();
+    aceMusicUI->onGenerate = [this] { generateAceMusic(); };
+    addChildComponent(*aceMusicUI);
 
     careyUI->onSubTabChanged = [this](CareyUI::SubTab tab)
     {
@@ -2639,14 +2676,11 @@ void Gary4juceAudioProcessorEditor::switchToTab(ModelTab tab)
 
     // Carey controls visibility
     const bool showCarey = (tab == ModelTab::Carey);
-    if (careyUI)
+    showCareySubTab(showCarey);
+    if (showCarey && !careyShowsAceMusic && careyUI)
     {
-        careyUI->setVisibleForTab(showCarey);
-        if (showCarey)
-        {
-            refreshCareyAvailableLoras(true);
-            updateCareyEnablementSnapshot();
-        }
+        refreshCareyAvailableLoras(true);
+        updateCareyEnablementSnapshot();
     }
 
     const bool showYuey = (tab == ModelTab::Yuey);
@@ -2706,7 +2740,7 @@ void Gary4juceAudioProcessorEditor::switchToTab(ModelTab tab)
         foundationHelpButton.setVisible(showJerry && jerrySubTab == JerrySubTab::Foundation);
         terryHelpButton.setVisible(showTerry);
         dariusHelpButton.setVisible(showDarius);
-        careyHelpButton.setVisible(showCarey);
+        careyHelpButton.setVisible(showCarey && !careyShowsAceMusic);
         yueyHelpButton.setVisible(showYuey);
     }
 
@@ -2764,6 +2798,8 @@ void Gary4juceAudioProcessorEditor::updateAllGenerationButtonStates()
 
     updateTerryEnablementSnapshot();
     updateCareyEnablementSnapshot();
+    if (aceMusicUI)
+        aceMusicUI->setGenerationAvailable(isServiceReachable(ServiceType::AceMusic), isGenerating);
     updateYueyEnablementSnapshot();
     updateFoundationEnablementSnapshot();
     updateSA3EnablementSnapshot();
@@ -2847,6 +2883,9 @@ void Gary4juceAudioProcessorEditor::timerCallback()
 
     if (sa3UI && !juce::JUCEApplicationBase::isStandaloneApp())
         sa3UI->setBpm(currentBPM);
+
+    if (aceMusicUI)
+        aceMusicUI->setHostBpm(currentBPM);
 
     if (yueyUI && !juce::JUCEApplicationBase::isStandaloneApp() && currentBPM > 0.0)
     {
@@ -3448,6 +3487,8 @@ void Gary4juceAudioProcessorEditor::pollForResults()
             return juce::URL(getServiceUrl(ServiceType::Foundation, "/poll_status/" + sessionId));
         if (activeOperation == ActiveOp::CareyGenerate)
             return juce::URL(getServiceUrl(ServiceType::Carey, "/poll_status/" + sessionId));
+        if (activeOperation == ActiveOp::AceMusicGenerate)
+            return juce::URL(getServiceUrl(ServiceType::AceMusic, "/poll_status/" + sessionId));
         if (activeOperation == ActiveOp::YueyGenerate
             || activeOperation == ActiveOp::YueyRemix
             || activeOperation == ActiveOp::YueyContinue
@@ -4012,7 +4053,8 @@ void Gary4juceAudioProcessorEditor::handlePollingResponse(const juce::String& re
                 else
                 {
                     // GENERATION COMPLETION (Gary/Jerry) or SA3 mode completion
-                    showStatusMessage(isYueyOp ? (activeOperation == ActiveOp::YueyContinue
+                    showStatusMessage(activeOperation == ActiveOp::AceMusicGenerate ? "ACE Music generation complete!"
+                                      : isYueyOp ? (activeOperation == ActiveOp::YueyContinue
                                                     ? "yuey continuation complete!"
                                                     : activeOperation == ActiveOp::YueyRemix
                                                         ? "yuey remix complete!" : "yuey song complete!")
@@ -6170,6 +6212,21 @@ void Gary4juceAudioProcessorEditor::updateDariusModelControlsEnabled()
     dariusUI->setSelectedCheckpointStep(dariusSelectedStepStr);
 }
 
+void Gary4juceAudioProcessorEditor::showCareySubTab(bool showCarey)
+{
+    careySubTabStep.setVisible(showCarey);
+    careySubTabMusic.setVisible(showCarey);
+    careySubTabStep.setButtonStyle(careyShowsAceMusic ? CustomButton::ButtonStyle::Inactive
+                                                    : CustomButton::ButtonStyle::Standard);
+    careySubTabMusic.setButtonStyle(careyShowsAceMusic ? CustomButton::ButtonStyle::Standard
+                                                     : CustomButton::ButtonStyle::Inactive);
+    if (careyUI)
+        careyUI->setVisibleForTab(showCarey && !careyShowsAceMusic);
+    if (aceMusicUI)
+        aceMusicUI->setVisible(showCarey && careyShowsAceMusic);
+    careyHelpButton.setVisible(helpIcon && showCarey && !careyShowsAceMusic);
+}
+
 void Gary4juceAudioProcessorEditor::switchDariusSubTab(DariusSubTab sub)
 {
     if (dariusSubTab == sub && currentTab == ModelTab::Darius)
@@ -7069,6 +7126,7 @@ juce::String Gary4juceAudioProcessorEditor::currentOperationVerb() const
         case ActiveOp::JerryGenerate:
             return "cooking";
         case ActiveOp::CareyGenerate:
+        case ActiveOp::AceMusicGenerate:
         case ActiveOp::FoundationGenerate:
         case ActiveOp::SA3Generate:
         case ActiveOp::YueyGenerate:
@@ -7164,6 +7222,7 @@ void Gary4juceAudioProcessorEditor::drawOutputWaveform(juce::Graphics& g, const 
                 case ActiveOp::SA3Generate:
                 case ActiveOp::YueyGenerate:
                 case ActiveOp::YueyRemix:
+                case ActiveOp::AceMusicGenerate:
                     displayText = "queued for generation";
                     break;
                 default:
@@ -7198,6 +7257,7 @@ void Gary4juceAudioProcessorEditor::drawOutputWaveform(juce::Graphics& g, const 
                 case ActiveOp::SA3Generate:
                 case ActiveOp::YueyGenerate:
                 case ActiveOp::YueyRemix:
+                case ActiveOp::AceMusicGenerate:
                     displayText = "generating: " + juce::String(displayedProgress) + "%";
                     break;
                 default:
@@ -9123,7 +9183,7 @@ void Gary4juceAudioProcessorEditor::paint(juce::Graphics& g)
     {
         g.setFont(juce::FontOptions(13.5f, juce::Font::bold));
         const auto lineOne = getLocalConnectionLineOne();
-        const auto lineTwo = juce::String(localOnlineCount) + "/7 online";
+        const auto lineTwo = juce::String(localOnlineCount) + "/" + juce::String(std::size(localServices)) + " online";
         const bool anyOnline = localOnlineCount > 0;
         const bool activeOnline = isActiveLocalServiceOnline();
 
@@ -9577,6 +9637,11 @@ void Gary4juceAudioProcessorEditor::layoutModelSection(juce::Rectangle<int> sect
             break;
         case ModelTab::Carey:
         {
+            if (careyShowsAceMusic)
+            {
+                preferredHeight = 335;
+                break;
+            }
             bool advancedOpen = false;
             if (careyUI != nullptr)
             {
@@ -9590,7 +9655,7 @@ void Gary4juceAudioProcessorEditor::layoutModelSection(juce::Rectangle<int> sect
                 case CareyUI::SubTab::Extract:  advancedOpen = careyUI->getExtractAdvancedOpen(); break;
                 }
             }
-            preferredHeight = advancedOpen ? tabSectionBounds.getHeight() : 560;
+            preferredHeight = advancedOpen ? tabSectionBounds.getHeight() : 584;
             break;
         }
         case ModelTab::Terry:  preferredHeight = 430; break;
@@ -9686,6 +9751,14 @@ void Gary4juceAudioProcessorEditor::layoutModelSection(juce::Rectangle<int> sect
         dariusSubTabMRT1.toFront(false);
     }
 
+    if (currentTab == ModelTab::Carey)
+    {
+        auto row = tabSectionBounds.removeFromTop(24);
+        auto buttons = row.reduced(row.getWidth() / 4, 1);
+        careySubTabStep.setBounds(buttons.removeFromLeft(buttons.getWidth() / 2).reduced(2, 0));
+        careySubTabMusic.setBounds(buttons.reduced(2, 0));
+    }
+
     // Model controls area (below tabs + optional sub-tab row)
     modelControlsArea = tabSectionBounds.reduced(0, 5);
 
@@ -9730,6 +9803,8 @@ void Gary4juceAudioProcessorEditor::layoutModelSection(juce::Rectangle<int> sect
 
     if (careyUI)
         careyUI->setBounds(modelControlsArea);
+    if (aceMusicUI)
+        aceMusicUI->setBounds(modelControlsArea);
 
     if (yueyUI)
         yueyUI->setBounds(modelControlsArea);
@@ -9740,7 +9815,7 @@ void Gary4juceAudioProcessorEditor::layoutModelSection(juce::Rectangle<int> sect
         yueyHelpButton.setBounds(bounds.getRight() - 24, bounds.getY() + 2, 20, 20);
     }
 
-    if (helpIcon && currentTab == ModelTab::Carey && careyUI)
+    if (helpIcon && currentTab == ModelTab::Carey && !careyShowsAceMusic && careyUI)
     {
         auto titleBounds = careyUI->getTitleBounds().translated(careyUI->getX(), careyUI->getY());
         juce::Font titleFont(juce::FontOptions(16.0f, juce::Font::bold));
