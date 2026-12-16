@@ -5,7 +5,8 @@
   "sha256": null,
   "published_at": "2026-12-16T03:03:45Z",
   "notes": [
-    "The darius tab plays along now: MRT3 accompanies your recording or gary's output with the parts you pick.",
+    "New in the darius tab: MRT3 renders the parts you pick (bass, drums, other) to go with your recording or gary's output.",
+    "It's an offline render. To jam live, use MRTIPlug2, linked in gary4local's darius panel.",
     "Up to four weighted styles, dice that fit the parts, and an advanced fold with seed and guidance.",
     "MRT3 runs in gary4local v0.8.0 or on the remote backend. MRT1 keeps your own backend.",
     "Action buttons stay in view on every tab. Pair with gary4local v0.8.0.",

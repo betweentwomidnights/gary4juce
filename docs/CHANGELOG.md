@@ -5,7 +5,7 @@ the top so it does not turn into a museum hallway.
 
 ## v5.1.0 - 12/15
 
-darius plays along now. the darius tab splits into two sub-tabs. **MRT3** runs
+darius renders accompaniment now. the darius tab splits into two sub-tabs. **MRT3** runs
 [magenta realtime 3](https://github.com/magenta/magenta-realtime), google's
 audio-to-audio model, either in
 [gary4local v0.8.0](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.8.0)
@@ -16,7 +16,7 @@ pointed at the backend you set up yourself.
 
 MRT3 accompanies your recording or gary's output. **parts** picks what it plays:
 bass, drums, other, any two of them, or all three. **priming** lets it listen to
-the first 1, 2 or 4 bars once before it plays along from the start, so start the
+the first 1, 2 or 4 bars once before it renders from the start, so start the
 source on a downbeat. the result lines up with the start of the source, so drop
 it at the same position. up to four style rows steer it, each with a relative
 weight; empty rows and zero weights are skipped.

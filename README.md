@@ -52,7 +52,7 @@ gary4juce now gives you **eight AI music models** directly in your DAW:
 - **rc-jerry** ([foundation-1](https://huggingface.co/RoyalCities/Foundation-1)) - BPM and key-aware 4/8-bar loop generation with structured prompt assembly
 - **carey** ([ace-step](https://github.com/ace-step/ACE-Step-1.5)) - stem generation, audio continuation, and remix/cover with lyrics and multilingual support
 - **terry** ([melodyflow](https://huggingface.co/spaces/facebook/melodyflow)) - audio transformation. Turn your guitar into an orchestra
-- **darius** ([magenta-realtime 3](https://github.com/magenta/magenta-realtime)) - accompaniment for your recording or gary's output: pick the parts (bass, drums, other) and up to four weighted styles, and MRT3 plays along. the old MRT1 continuations are still in their own sub-tab
+- **darius** ([magenta-realtime 3](https://github.com/magenta/magenta-realtime)) - accompaniment for your recording or gary's output: pick the parts (bass, drums, other) and up to four weighted styles, and MRT3 renders them to fit. it's an offline render, not live. the old MRT1 continuations are still in their own sub-tab
 
 and one thing that isn't a model you prompt: a **stem separator**, built on
 [stems.cpp](https://github.com/betweentwomidnights/stems.cpp), that splits
@@ -68,7 +68,7 @@ Put it on your master, press play, record some audio, and start iterating.
 
 ### v5.1.0 - 12/15
 
-**darius plays along now.** the darius tab splits in two. **MRT3** runs
+**darius renders accompaniment now.** the darius tab splits in two. **MRT3** runs
 [magenta realtime 3](https://github.com/magenta/magenta-realtime), google's
 audio-to-audio model: hand it your recording or gary's output, pick the parts it
 plays (bass, drums, other, or a mix), and steer it with up to four weighted
@@ -390,7 +390,7 @@ Learn more: https://huggingface.co/spaces/facebook/Melodyflow
 - **parts** picks what it plays: bass, drums, other, any two, or all parts.
 - up to four styles with relative weights. the dice roll styles that fit the
   parts you picked.
-- **priming** lets it listen to the first 1, 2 or 4 bars before it plays along.
+- **priming** lets it listen to the first 1, 2 or 4 bars before it starts.
   start the source on a downbeat.
 - the result lines up with the start of the source. drop it at the same
   position.
