@@ -27,7 +27,7 @@ AceMusicUI::AceMusicUI()
     keyLabel.setText("key / scale", juce::dontSendNotification);
     meterLabel.setText("meter", juce::dontSendNotification);
     barsLabel.setText("bars", juce::dontSendNotification);
-    tempoLabel.setText("tempo", juce::dontSendNotification);
+    tempoLabel.setText("bpm", juce::dontSendNotification);
     for (auto* editor : { &prompt, &lyrics })
     {
         editor->setMultiLine(true);
@@ -91,7 +91,7 @@ void AceMusicUI::setHostBpm(double value)
         return;
     hostBpm = value;
     const int decimals = juce::approximatelyEqual(value, std::round(value)) ? 0 : 2;
-    hostTempo.setText(juce::String(value, decimals) + " bpm", juce::dontSendNotification);
+    hostTempo.setText(juce::String(value, decimals), juce::dontSendNotification);
 }
 
 void AceMusicUI::setGenerationAvailable(bool available, bool running)
