@@ -3,6 +3,50 @@
 release history for gary4juce. the README keeps the current release notes near
 the top so it does not turn into a museum hallway.
 
+## v5.1.0 - 12/15
+
+darius plays along now. the darius tab splits into two sub-tabs. **MRT3** runs
+[magenta realtime 3](https://github.com/magenta/magenta-realtime), google's
+audio-to-audio model, either in
+[gary4local v0.8.0](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.8.0)
+through [mrt.cpp](https://github.com/betweentwomidnights/mrt.cpp) on port 8008,
+or on the remote backend at `https://g4l.thecollabagepatch.com/darius` when
+gary4local isn't running. **MRT1** is the darius tab you already had, still
+pointed at the backend you set up yourself.
+
+MRT3 accompanies your recording or gary's output. **parts** picks what it plays:
+bass, drums, other, any two of them, or all three. **priming** lets it listen to
+the first 1, 2 or 4 bars once before it plays along from the start, so start the
+source on a downbeat. the result lines up with the start of the source, so drop
+it at the same position. up to four style rows steer it, each with a relative
+weight; empty rows and zero weights are skipped.
+
+the dice used MRT1's prompt generator at first, which ignores the part, so drums
+could roll a saxophone. they now use MRTIPlug2Demo's suggestion list:
+instruments are offered only for the parts MRT3 is playing, moods and genres fit
+any part, each row cycles instrument, mood and genre, and a roll prefers a style
+no other row is using. MRT1 keeps its own generator.
+
+the advanced fold has a seed, with the same `use seed` toggle as the other tabs,
+plus temperature, top-k, and style, audio and role guidance. **defaults**
+returns them to MRT3's recommended values. they need a darius from mrt.cpp
+v0.2.0 or later, which gary4local v0.8.0 is.
+
+while a render runs, the tab shows its progress from darius's own `/health`
+reports. gary4local can cap how much of a long source darius accompanies
+(**longest render** in its darius panel, 600 seconds unless you lower it); when
+a render hits that cap, gary says how many seconds it accompanied.
+
+every tab's action buttons now stay in view below a scrolling panel, so a long
+panel no longer pushes **generate** off the bottom of a short window.
+
+if you'd rather jam live than render,
+[MRTIPlug2](https://github.com/betweentwomidnights/mrt.cpp/releases/tag/mrtiplug2-v0.6.0)
+is a VST3 and standalone app that plays along with your input in real time
+through gary4local's darius.
+
+recommended with gary4local v0.8.0.
+
 ## v5.0.9 - 12/01
 
 yuey takes LoRAs. a `use lora` toggle in the yuey tab, shared by create, remix
