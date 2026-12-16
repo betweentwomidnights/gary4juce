@@ -1,14 +1,14 @@
 {
   "channel": "stable-mac",
-  "latest_version": "5.0.9-mac",
-  "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.0.9-mac",
+  "latest_version": "5.1.0-mac",
+  "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.1.0-mac",
   "sha256": null,
-  "published_at": "2026-12-01T23:43:36Z",
+  "published_at": "2026-12-16T03:03:45Z",
   "notes": [
-    "Yuey takes LoRAs: tick use lora to pick a style gary4local has trained or imported.",
-    "The dice roll a style's prompts without its trigger word.",
-    "Yuey has an advanced fold with its sampling settings and three profiles.",
-    "The stem separator moves to stems.cpp v0.1.9 and starts faster on macOS. Pairs with gary4local v0.7.8.",
+    "The darius tab plays along now: MRT3 accompanies your recording or gary's output with the parts you pick.",
+    "Up to four weighted styles, dice that fit the parts, and an advanced fold with seed and guidance.",
+    "MRT3 runs in gary4local v0.8.0 or on the remote backend. MRT1 keeps your own backend.",
+    "Action buttons stay in view on every tab. Pair with gary4local v0.8.0.",
     "Close your DAW and the standalone app before replacing files with a downloaded update."
   ]
 }
