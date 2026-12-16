@@ -52,7 +52,7 @@ gary4juce now gives you **eight AI music models** directly in your DAW:
 - **rc-jerry** ([foundation-1](https://huggingface.co/RoyalCities/Foundation-1)) - BPM and key-aware 4/8-bar loop generation with structured prompt assembly
 - **carey** ([ace-step](https://github.com/ace-step/ACE-Step-1.5)) - stem generation, audio continuation, and remix/cover with lyrics and multilingual support
 - **terry** ([melodyflow](https://huggingface.co/spaces/facebook/melodyflow)) - audio transformation. Turn your guitar into an orchestra
-- **darius** ([magenta-realtime](https://github.com/magenta/magenta-realtime)) - high-quality 48 kHz continuations with style control (probably deprecating this one soon)
+- **darius** ([magenta-realtime 3](https://github.com/magenta/magenta-realtime)) - accompaniment for your recording or gary's output: pick the parts (bass, drums, other) and up to four weighted styles, and MRT3 plays along. the old MRT1 continuations are still in their own sub-tab
 
 and one thing that isn't a model you prompt: a **stem separator**, built on
 [stems.cpp](https://github.com/betweentwomidnights/stems.cpp), that splits
@@ -66,27 +66,29 @@ Put it on your master, press play, record some audio, and start iterating.
 
 ## latest update
 
-### v5.0.9 - 12/01
+### upcoming v5.1.0
 
-**yuey takes LoRAs.** tick `use lora` in the yuey tab to pick a style gary4local
-has trained or imported, with its own strength. the dice roll the style's
-prompts without its trigger word; type the trigger yourself when you want the
-style pulled out further. a style trained on yuey's instrumental adapter makes
-the job instrumental.
+**darius plays along now.** the darius tab splits in two. **MRT3** runs
+[magenta realtime 3](https://github.com/magenta/magenta-realtime), google's
+audio-to-audio model: hand it your recording or gary's output, pick the parts it
+plays (bass, drums, other, or a mix), and steer it with up to four weighted
+style prompts. the dice roll styles that fit the parts you picked, so drums
+won't roll a saxophone. it can listen to the first 1, 2 or 4 bars before it
+starts playing along, and the result lines up with the start of the source, so
+drop it at the same position. the advanced fold has the seed, temperature,
+top-k, and style, audio and role guidance.
 
-yuey has an advanced fold, like carey's: temperature, top-p, top-k, repetition,
-decoder steps and cfg, plus the score planner's sampling when yuey writes the
-score. the balanced, focused and exploratory profiles come from the sv-billie
-LoRA's card and use 100 decoder steps, so they take longer than yuey's default.
+MRT3 runs in [gary4local v0.8.0](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.8.0)
+through [mrt.cpp](https://github.com/betweentwomidnights/mrt.cpp), or on the
+remote backend when gary4local isn't running. **MRT1** is the darius tab you
+already had, still pointed at your own backend.
 
-the stem separator moves to stems.cpp v0.1.9. gary settings > stem separator
-offers the update. separation is unchanged, and on macOS it starts faster.
+if you'd rather jam live than render,
+[MRTIPlug2](https://github.com/betweentwomidnights/mrt.cpp/releases/tag/mrtiplug2-v0.6.0)
+is a VST3 and standalone app that plays along with your input in real time
+through gary4local's darius.
 
-pair every platform with
-[gary4local v0.7.10](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.10),
-which trains and imports yuey styles. it also installs SA3 LoRAs from a
-registry, with their dice prompts, and lets you share your own for others to
-install. refresh the plugin's LoRA menu after installing one.
+every tab's action buttons now stay in view below a scrolling panel.
 
 older release notes now live in [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
@@ -98,6 +100,7 @@ older release notes now live in [docs/CHANGELOG.md](docs/CHANGELOG.md).
 - [x] unify gary4local into one cross-platform app ([gary4local v0.7.6](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.7.6))
 - [x] introduce optional lightweight native stem separator
 - [x] pick yuey LoRAs trained or imported in gary4local (v5.0.9, with gary4local v0.7.8). it works, but we're still not happy with the LoRAs we've trained for this model
+- [x] run darius locally: MRT3 through gary4local and [mrt.cpp](https://github.com/betweentwomidnights/mrt.cpp) (v5.1.0, with gary4local v0.8.0)
 
 ---
 
@@ -189,7 +192,7 @@ Remote base URL: `https://g4l.thecollabagepatch.com`
 
 Use [gary4local](https://github.com/betweentwomidnights/gary-localhost-installer) for localhost. it's one app on windows, macOS (Apple
 Silicon) and Linux, and it manages local runtimes for gary, terry, jerry,
-carey, foundation-1, SA3 and yuey on all three. windows supports CUDA or
+carey, foundation-1, SA3, yuey and darius on all three. windows supports CUDA or
 Vulkan, Linux uses Vulkan, and macOS uses Metal. the retired MLX/Swift
 [gary4local-mac](https://github.com/betweentwomidnights/gary-localhost-installer-mac) isn't developed anymore.
 
@@ -215,7 +218,7 @@ Recommended hardware:
 
 - 10 GB+ GPU VRAM minimum
 - 16 GB+ recommended for heavier local models
-- 24 GB+ recommended for darius-style separate backends
+- 24 GB+ recommended for the MRT1 darius backend below
 
 ### SA3 backend
 
@@ -231,14 +234,27 @@ Public upstream repo: https://github.com/stability-ai/stable-audio-3
 
 ### darius backend
 
-darius is too heavy to run alongside the other gary4local services.
+darius's **MRT3** sub-tab runs on the remote backend:
 
-Easiest path: duplicate this Hugging Face Space:
+`https://g4l.thecollabagepatch.com/darius`
+
+or the local gary4local service on Windows, Linux or macOS:
+
+`http://localhost:8008`
+
+on the only mac we have to test on, a fanless M4 MacBook Air, renders work but
+are slower than the audio they accompany. upstream's
+[hardware table](https://github.com/magenta/magenta-realtime#hardware-requirements)
+lists which macs run MRT3 in real time.
+
+the **MRT1** sub-tab still needs a separate backend, and it's too heavy to run
+alongside the other gary4local services. easiest path: duplicate this Hugging
+Face Space:
 
 https://huggingface.co/spaces/thecollabagepatch/magenta-retry
 
-Use an L40s or A100-class runtime. Enter the duplicated Space URL in the darius
-tab.
+Use an L40s or A100-class runtime. Enter the duplicated Space URL in the MRT1
+sub-tab.
 
 Local Docker option:
 
@@ -368,10 +384,25 @@ Learn more: https://huggingface.co/spaces/facebook/Melodyflow
 
 ### darius tab
 
-- High-quality 48 kHz continuations.
-- Style steering with prompts, base model, or custom weights.
-- Works on the recording buffer or current output audio.
-- Requires a separate backend.
+**MRT3** ([magenta realtime 3](https://github.com/magenta/magenta-realtime)):
+
+- accompanies your recording or gary's output.
+- **parts** picks what it plays: bass, drums, other, any two, or all parts.
+- up to four styles with relative weights. the dice roll styles that fit the
+  parts you picked.
+- **priming** lets it listen to the first 1, 2 or 4 bars before it plays along.
+  start the source on a downbeat.
+- the result lines up with the start of the source. drop it at the same
+  position.
+- advanced: seed, temperature, top-k, and style, audio and role guidance.
+- runs in gary4local or on the remote backend.
+
+**MRT1**:
+
+- high-quality 48 kHz continuations.
+- style steering with prompts, base model, or custom weights.
+- works on the recording buffer or current output audio.
+- requires a separate backend.
 
 Learn more: https://github.com/magenta/magenta-realtime
 
