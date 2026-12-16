@@ -843,7 +843,11 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
     payload->setProperty("duration", duration);
     payload->setProperty("instrumental", aceMusicUI->getInstrumental());
     if (!aceMusicUI->getInstrumental())
+    {
         payload->setProperty("lyrics", aceMusicUI->getLyrics());
+        if (const auto language = aceMusicUI->getLyricsLanguage(); language.isNotEmpty())
+            payload->setProperty("language", language);
+    }
     payload->setProperty("seed", -1);
     if (key != "none")
         payload->setProperty("key", key);

@@ -9647,7 +9647,7 @@ void Gary4juceAudioProcessorEditor::layoutModelSection(juce::Rectangle<int> sect
         {
             if (careyShowsAceMusic)
             {
-                preferredHeight = 335;
+                preferredHeight = 255;
                 break;
             }
             bool advancedOpen = false;

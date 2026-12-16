@@ -21,11 +21,13 @@ class AceMusicUI final : public juce::Component
 {
 public:
     AceMusicUI();
+    ~AceMusicUI() override;
     void resized() override;
     void setHostBpm(double bpm);
     void setGenerationAvailable(bool online, bool generating);
-    juce::String getPrompt() const { return prompt.getText().trim(); }
-    juce::String getLyrics() const { return lyrics.getText().trim(); }
+    juce::String getPrompt() const { return promptText.trim(); }
+    juce::String getLyrics() const { return lyricsText.trim(); }
+    juce::String getLyricsLanguage() const { return lyricsLanguage; }
     juce::String getKey() const;
     juce::String getMeter() const { return meter.getText(); }
     double getBpm() const;
@@ -37,16 +39,23 @@ public:
     std::function<void()> onGenerate;
 
 private:
+    void openPromptPopout();
+    void openLyricsEditor();
+    void rollPrompt();
+    void setPromptText(const juce::String&);
     void updateControls();
     const bool standalone = juce::JUCEApplicationBase::isStandaloneApp();
     double hostBpm = 120.0;
     bool online = false, generating = false;
-    CustomTextEditor prompt, lyrics;
+    CustomTextEditor prompt;
+    juce::String promptText, lyricsText, lyricsLanguage;
+    juce::Component::SafePointer<CustomTextEditor> popoutPrompt;
+    juce::Component::SafePointer<juce::DialogWindow> promptWindow, lyricsWindow;
     CustomComboBox keyRoot, keyMode, meter, bars;
     BpmControl bpm;
-    juce::Label hostTempo, keyLabel, meterLabel, barsLabel, tempoLabel;
+    juce::Label promptLabel, hostTempo, keyLabel, meterLabel, barsLabel, tempoLabel;
     juce::ToggleButton planning { "Let ACE Music plan" }, instrumental { "instrumental" };
-    CustomButton generate;
+    CustomButton promptPopoutButton, diceButton, lyricsButton, generate;
 };
 
 class CareyUI : public juce::Component
@@ -766,8 +775,6 @@ private:
                         const juce::String& label,
                         const juce::String& value);
     int findTrackIndex(const juce::StringArray& optionValues, const juce::String& normalizedTrackName) const;
-    void drawDiceIcon(juce::Graphics& g, juce::Rectangle<float> bounds, bool isHovered, bool isPressed);
-    void drawPopoutIcon(juce::Graphics& g, juce::Rectangle<float> bounds, bool isHovered, bool isPressed);
     void openCaptionPopout(CaptionPopoutTarget target,
                            CustomTextEditor& sourceEditor,
                            const juce::String& placeholderText,
