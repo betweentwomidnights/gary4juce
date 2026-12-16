@@ -1,13 +1,13 @@
 {
   "channel": "stable",
-  "latest_version": "5.0.9",
-  "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.0.9",
-  "sha256": "dbf0fa5edd7302bbda9a57352a756a13f8cc2b0e8ad8ed606c3005957e2f4865",
-  "published_at": "2026-12-02T00:18:41Z",
+  "latest_version": "5.1.0",
+  "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.1.0",
+  "sha256": "7a18e723fd1996d1cb5841341629e05fdd3d005ae678ec8baebab43e82ef2dcb",
+  "published_at": "2026-12-16T02:49:22Z",
   "notes": [
-    "Yuey takes LoRAs: tick use lora to pick a style trained or imported in gary4local v0.7.8.",
-    "The dice roll a style's prompts without its trigger word.",
-    "Yuey has an advanced fold with its sampling settings and three profiles.",
-    "The stem separator moves to stems.cpp v0.1.9. Pair with gary4local v0.7.8. Close your DAW before replacing plugin files."
+    "The darius tab plays along now: MRT3 accompanies your recording or gary's output with the parts you pick.",
+    "Up to four weighted styles, dice that fit the parts, and an advanced fold with seed and guidance.",
+    "MRT3 runs in gary4local v0.8.0 or on the remote backend. MRT1 keeps your own backend.",
+    "Action buttons stay in view on every tab. Pair with gary4local v0.8.0. Close your DAW before replacing plugin files."
   ]
 }

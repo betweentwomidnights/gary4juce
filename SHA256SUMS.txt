@@ -1,2 +1,2 @@
-c63d3d92111c40598430116477513d15f56a488efb58e4360df157c4bc7829ac  gary4juce-v5.0.9-win-standalone.zip
-dbf0fa5edd7302bbda9a57352a756a13f8cc2b0e8ad8ed606c3005957e2f4865  gary4juce-v5.0.9-win-vst3.zip
+41d674c71205299b68f9949acd6c543b5e6a4354f75061fa6c17fca2119b6177  gary4juce-v5.1.0-win-standalone.zip
+7a18e723fd1996d1cb5841341629e05fdd3d005ae678ec8baebab43e82ef2dcb  gary4juce-v5.1.0-win-vst3.zip
