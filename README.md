@@ -84,9 +84,9 @@ remote backend when gary4local isn't running. **MRT1** is the darius tab you
 already had, still pointed at your own backend.
 
 if you'd rather jam live than render,
-[MRTIPlug2](https://github.com/betweentwomidnights/mrt.cpp/releases/tag/mrtiplug2-v0.6.0)
-is a VST3 and standalone app that plays along with your input in real time
-through gary4local's darius.
+[MRTIPlug2](https://github.com/betweentwomidnights/mrt.cpp/releases/tag/mrtiplug2-v0.7.0)
+plays along with your input in real time as a VST3 or standalone app. the Demo
+connects to gary4local's darius. the Embedded build runs without gary4local.
 
 every tab's action buttons now stay in view below a scrolling panel.
 
