@@ -20,6 +20,8 @@
 class AceMusicUI final : public juce::Component
 {
 public:
+    enum class Action { Generate, Continue, Remix };
+
     AceMusicUI();
     ~AceMusicUI() override;
     void resized() override;
@@ -34,6 +36,8 @@ public:
     int getBars() const { return bars.getSelectedId(); }
     bool getInstrumental() const { return instrumental.getToggleState(); }
     bool getModelPlanning() const { return planning.getToggleState(); }
+    Action getAction() const { return action; }
+    bool usesRecording() const { return audioSource.getSelectedId() == 1; }
     juce::var saveState() const;
     void restoreState(const juce::var&);
     std::function<void()> onGenerate;
@@ -47,15 +51,16 @@ private:
     const bool standalone = juce::JUCEApplicationBase::isStandaloneApp();
     double hostBpm = 120.0;
     bool online = false, generating = false;
+    Action action = Action::Generate;
     CustomTextEditor prompt;
     juce::String promptText, lyricsText, lyricsLanguage;
     juce::Component::SafePointer<CustomTextEditor> popoutPrompt;
     juce::Component::SafePointer<juce::DialogWindow> promptWindow, lyricsWindow;
-    CustomComboBox keyRoot, keyMode, meter, bars;
+    CustomComboBox keyRoot, keyMode, meter, bars, audioSource;
     BpmControl bpm;
     juce::Label promptLabel, hostTempo, keyLabel, meterLabel, barsLabel, tempoLabel;
     juce::ToggleButton planning { "Let ACE Music plan" }, instrumental { "instrumental" };
-    CustomButton promptPopoutButton, diceButton, lyricsButton, generate;
+    CustomButton promptPopoutButton, diceButton, lyricsButton, generate, continueAudio, remix;
 };
 
 class CareyUI : public juce::Component

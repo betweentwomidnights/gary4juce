@@ -819,6 +819,8 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
     if (prompt.isEmpty())
         return;
 
+    const auto action = aceMusicUI->getAction();
+    const bool remixing = action == AceMusicUI::Action::Remix;
     if (!juce::JUCEApplicationBase::isStandaloneApp())
         aceMusicUI->setHostBpm(audioProcessor.getCurrentBPM());
     const auto bpm = aceMusicUI->getBpm();
@@ -828,7 +830,7 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
     const auto meterDenominator = meter.fromFirstOccurrenceOf("/", false, false).getIntValue();
     const auto bars = aceMusicUI->getBars();
     const auto duration = 240.0 * bars * meterNumerator / (bpm * meterDenominator);
-    if (!std::isfinite(duration) || duration <= 0.0 || duration > 600.0 || bpm > 400.0)
+    if (!remixing && (!std::isfinite(duration) || duration <= 0.0 || duration > 600.0 || bpm > 400.0))
     {
         showStatusMessage("choose a valid tempo and bar count for ACE Music", 5000);
         return;
@@ -836,11 +838,6 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
 
     auto payload = std::make_unique<juce::DynamicObject>();
     payload->setProperty("prompt", prompt);
-    payload->setProperty("bpm", bpm);
-    payload->setProperty("meter", meterNumerator);
-    payload->setProperty("meter_denominator", meterDenominator);
-    // Compute the length locally so the same meter works with older servers.
-    payload->setProperty("duration", duration);
     payload->setProperty("instrumental", aceMusicUI->getInstrumental());
     if (!aceMusicUI->getInstrumental())
     {
@@ -849,6 +846,57 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
             payload->setProperty("language", language);
     }
     payload->setProperty("seed", -1);
+    if (action != AceMusicUI::Action::Generate)
+    {
+        const auto source = aceMusicUI->usesRecording() ? getGaryBufferFile() : getGaryOutputFile();
+        if (!source.existsAsFile())
+        {
+            showStatusMessage(aceMusicUI->usesRecording() ? "record or import audio first" : "generate or load output audio first", 5000);
+            return;
+        }
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        const std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(source));
+        if (reader == nullptr || reader->sampleRate <= 0.0 || reader->lengthInSamples <= 0)
+        {
+            showStatusMessage("could not read ACE Music source audio", 5000);
+            return;
+        }
+        const double sourceSeconds = static_cast<double>(reader->lengthInSamples) / reader->sampleRate;
+        if (!remixing && (sourceSeconds > 40.0 || reader->numChannels > 2))
+        {
+            showStatusMessage("ACE Music continuation needs a mono or stereo source up to 40 seconds", 6000);
+            return;
+        }
+        const double totalSeconds = remixing ? sourceSeconds : sourceSeconds + duration;
+        // Base64 must fit the server's 64 MiB JSON limit with room for the prompt and lyrics.
+        if (totalSeconds > 600.0 || source.getSize() > 47 * 1024 * 1024)
+        {
+            showStatusMessage("select a shorter source or fewer continuation bars", 5000);
+            return;
+        }
+        juce::MemoryBlock audio;
+        if (!source.loadFileAsData(audio) || audio.isEmpty())
+        {
+            showStatusMessage("could not load ACE Music source audio", 5000);
+            return;
+        }
+        payload->setProperty("audio_data", juce::Base64::toBase64(audio.getData(), audio.getSize()));
+        if (!remixing)
+        {
+            payload->setProperty("duration", totalSeconds);
+            payload->setProperty("continuation_method", "audio");
+        }
+        submitSongJson(remixing ? "/cover" : "/continue", juce::JSON::toString(juce::var(payload.release())),
+                       ActiveOp::AceMusicGenerate, remixing ? "remixing the transcribed score" : "continuing source audio");
+        return;
+    }
+
+    payload->setProperty("bpm", bpm);
+    payload->setProperty("meter", meterNumerator);
+    payload->setProperty("meter_denominator", meterDenominator);
+    // Compute the length locally so the same meter works with older servers.
+    payload->setProperty("duration", duration);
     if (key != "none")
         payload->setProperty("key", key);
     if (aceMusicUI->getModelPlanning())

@@ -75,9 +75,19 @@ AceMusicUI::AceMusicUI()
     lyricsButton.setButtonStyle(CustomButton::ButtonStyle::Terry);
     lyricsButton.setTooltip("edit lyrics and language. turn off instrumental to use them.");
     lyricsButton.onClick = [this] { openLyricsEditor(); };
-    generate.setButtonText("generate");
-    generate.setButtonStyle(CustomButton::ButtonStyle::Standard);
-    generate.onClick = [this] { if (onGenerate) onGenerate(); };
+    audioSource.addItem("recording", 1);
+    audioSource.addItem("output audio", 2);
+    audioSource.setSelectedId(1, juce::dontSendNotification);
+    audioSource.setTooltip("source for continuation and remix");
+    auto setupAction = [this](CustomButton& button, const juce::String& label, Action selected)
+    {
+        button.setButtonText(label);
+        button.setButtonStyle(CustomButton::ButtonStyle::Standard);
+        button.onClick = [this, selected] { action = selected; if (onGenerate) onGenerate(); };
+    };
+    setupAction(generate, "generate", Action::Generate);
+    setupAction(continueAudio, "continue", Action::Continue);
+    setupAction(remix, "score remix", Action::Remix);
     for (auto* child : { static_cast<juce::Component*>(&prompt), static_cast<juce::Component*>(&promptLabel),
                         static_cast<juce::Component*>(&promptPopoutButton), static_cast<juce::Component*>(&diceButton),
                         static_cast<juce::Component*>(&lyricsButton),
@@ -87,7 +97,8 @@ AceMusicUI::AceMusicUI()
                         static_cast<juce::Component*>(&keyLabel), static_cast<juce::Component*>(&meterLabel),
                         static_cast<juce::Component*>(&barsLabel), static_cast<juce::Component*>(&tempoLabel),
                         static_cast<juce::Component*>(&planning), static_cast<juce::Component*>(&instrumental),
-                        static_cast<juce::Component*>(&generate) })
+                        static_cast<juce::Component*>(&audioSource), static_cast<juce::Component*>(&generate),
+                        static_cast<juce::Component*>(&continueAudio), static_cast<juce::Component*>(&remix) })
         addAndMakeVisible(*child);
     bpm.setVisible(standalone);
     hostTempo.setVisible(!standalone);
@@ -132,9 +143,14 @@ void AceMusicUI::resized()
     area.removeFromTop(6);
     auto toggles = area.removeFromTop(28);
     planning.setBounds(toggles.removeFromLeft(160));
+    audioSource.setBounds(toggles.removeFromRight(122).reduced(2, 0));
     instrumental.setBounds(toggles);
     area.removeFromTop(8);
-    generate.setBounds(area.removeFromTop(32).withSizeKeepingCentre(140, 32));
+    auto actions = area.removeFromTop(32).withSizeKeepingCentre(juce::jmin(420, area.getWidth()), 32);
+    const auto buttonWidth = actions.getWidth() / 3;
+    generate.setBounds(actions.removeFromLeft(buttonWidth).reduced(3, 0));
+    continueAudio.setBounds(actions.removeFromLeft(buttonWidth).reduced(3, 0));
+    remix.setBounds(actions.reduced(3, 0));
 }
 
 void AceMusicUI::setHostBpm(double value)
@@ -159,8 +175,12 @@ void AceMusicUI::updateControls()
 {
     keyMode.setEnabled(keyRoot.getSelectedId() != 1);
     lyricsButton.setButtonText(getLyrics().isEmpty() ? "lyrics" : "lyrics*");
-    generate.setEnabled(online && !generating && getPrompt().isNotEmpty());
-    generate.setTooltip(online ? juce::String() : "Start ACE Music in gary4local using the local backend.");
+    for (auto* button : { &generate, &continueAudio, &remix })
+        button->setEnabled(online && !generating && getPrompt().isNotEmpty());
+    const juce::String offline = "Start ACE Music in gary4local using the local backend.";
+    generate.setTooltip(online ? juce::String() : offline);
+    continueAudio.setTooltip(online ? "Keep the source audio and append the selected number of bars." : offline);
+    remix.setTooltip(online ? "Transcribe the source and perform its score in the prompted style." : offline);
     resized();
 }
 
@@ -180,6 +200,7 @@ juce::var AceMusicUI::saveState() const
     state->setProperty("bars", getBars());
     state->setProperty("plan", getModelPlanning());
     state->setProperty("instrumental", getInstrumental());
+    state->setProperty("audioSource", audioSource.getSelectedId());
     return state.release();
 }
 
@@ -196,6 +217,8 @@ void AceMusicUI::restoreState(const juce::var& value)
     bars.setSelectedId(static_cast<int>(state->getProperty("bars")), juce::dontSendNotification);
     planning.setToggleState(static_cast<bool>(state->getProperty("plan")), juce::dontSendNotification);
     instrumental.setToggleState(static_cast<bool>(state->getProperty("instrumental")), juce::dontSendNotification);
+    audioSource.setSelectedId(state->hasProperty("audioSource") ? static_cast<int>(state->getProperty("audioSource")) : 1,
+                              juce::dontSendNotification);
     setPromptText(state->getProperty("prompt").toString());
 }
 
