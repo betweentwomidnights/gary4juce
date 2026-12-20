@@ -919,6 +919,11 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
                                                    const juce::String& activity)
 {
     const bool aceMusic = operation == ActiveOp::AceMusicGenerate;
+    if (aceMusic)
+    {
+        aceMusicStatusText = "ACE Music is working";
+        aceMusicHasProgress = false;
+    }
     const auto service = aceMusic ? ServiceType::AceMusic : ServiceType::Yuey;
     const juce::String name = aceMusic ? "ACE Music" : "yuey";
     const auto requestUrl = getServiceUrl(service, endpoint);

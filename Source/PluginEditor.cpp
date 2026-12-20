@@ -2944,6 +2944,11 @@ void Gary4juceAudioProcessorEditor::timerCallback()
     {
         updateSmoothProgress();
     }
+    else if (isGenerating && getActiveOp() == ActiveOp::AceMusicGenerate
+             && (isCurrentlyQueued || !aceMusicHasProgress))
+    {
+        repaint();
+    }
 
     // Connection status flash animation (every 20 ticks = ~1 second)
     static int flashCounter = 0;
@@ -3861,6 +3866,28 @@ void Gary4juceAudioProcessorEditor::handlePollingResponse(const juce::String& re
                 // Get real progress from server
                 int serverProgress = responseObj->getProperty("progress");
                 serverProgress = juce::jlimit(0, 100, serverProgress);
+                const bool aceMusic = getActiveOp() == ActiveOp::AceMusicGenerate;
+                if (aceMusic)
+                {
+                    const auto stage = responseObj->getProperty("stage").toString();
+                    const int step = responseObj->getProperty("step");
+                    const int total = responseObj->getProperty("total_steps");
+                    const bool hasCounter = total > 0 && step >= 0 && step <= total;
+                    aceMusicHasProgress = serverProgress > 0;
+                    aceMusicStatusText = stage == "transcribe" ? "transcribing source"
+                        : stage == "encode" ? "encoding source audio"
+                        : stage == "plan" ? "planning the arrangement"
+                        : stage == "abc" ? "writing the score"
+                        : stage == "music" ? "sampling music tokens"
+                        : stage == "condition" ? "preparing the render"
+                        : stage == "flow" ? "rendering audio latents"
+                        : stage == "decode" ? "decoding the waveform"
+                        : "ACE Music is working";
+                    if (hasCounter)
+                        aceMusicStatusText << "  " << step << " / " << total;
+                    if (aceMusicHasProgress)
+                        aceMusicStatusText << "  ·  " << serverProgress << "%";
+                }
 
                 // NEW: Check for queue status information (from enhanced /task_notification)
                 bool hasValidQueueStatus = false;
@@ -3885,7 +3912,7 @@ void Gary4juceAudioProcessorEditor::handlePollingResponse(const juce::String& re
                 }
 
                 // Older ACE Music servers report session status without queue metadata or percentages.
-                if (!hasValidQueueStatus && getActiveOp() == ActiveOp::AceMusicGenerate)
+                if (!hasValidQueueStatus && aceMusic)
                 {
                     const auto status = responseObj->getProperty("status").toString();
                     hasValidQueueStatus = status == "queued" || status == "running";
@@ -3912,7 +3939,7 @@ void Gary4juceAudioProcessorEditor::handlePollingResponse(const juce::String& re
                 {
                     lastKnownProgress = generationProgress;  // Where we are now (visually)
                     targetProgress = serverProgress;         // Where server says we should be
-                    smoothProgressAnimation = true;          // Start smooth animation
+                    smoothProgressAnimation = !aceMusic || aceMusicHasProgress;
                 }
 
                 // Update isCurrentlyQueued state
@@ -3967,6 +3994,11 @@ void Gary4juceAudioProcessorEditor::handlePollingResponse(const juce::String& re
                         ? queueMessage
                         : "warming up (loading model)...", 5000);
                     DBG("Warming: " + queueMessage);
+                }
+                else if (aceMusic)
+                {
+                    showStatusMessage(aceMusicStatusText, 5000);
+                    repaint();
                 }
                 else if (serverProgress > 0 || queueStatus == "ready")
                 {
@@ -7159,6 +7191,8 @@ void Gary4juceAudioProcessorEditor::drawOutputWaveform(juce::Graphics& g, const 
     {
         const int displayedProgress = getWaveformGenerationProgress();
         const bool displayedQueued = getWaveformGenerationQueued();
+        const bool aceMusic = getActiveOp() == ActiveOp::AceMusicGenerate;
+        const bool indeterminate = aceMusic && !aceMusicHasProgress;
 
         // PROGRESS VISUALIZATION during generation
 
@@ -7169,9 +7203,9 @@ void Gary4juceAudioProcessorEditor::drawOutputWaveform(juce::Graphics& g, const 
         }
 
         // ENHANCED: Different visual treatment for queued vs processing
-        if (displayedQueued)
+        if (displayedQueued || indeterminate)
         {
-            // QUEUED STATE - Show pulsing queue indicator instead of progress bar
+            // Pulse while queued or while the backend reports activity without a counter.
             auto time = juce::Time::getCurrentTime().toMilliseconds();
             float pulse = (std::sin(time * 0.003f) + 1.0f) * 0.5f; // Slower pulse for queue
 
@@ -7265,8 +7299,10 @@ void Gary4juceAudioProcessorEditor::drawOutputWaveform(juce::Graphics& g, const 
                 case ActiveOp::SA3Generate:
                 case ActiveOp::YueyGenerate:
                 case ActiveOp::YueyRemix:
-                case ActiveOp::AceMusicGenerate:
                     displayText = "generating: " + juce::String(displayedProgress) + "%";
+                    break;
+                case ActiveOp::AceMusicGenerate:
+                    displayText = aceMusicStatusText;
                     break;
                 default:
                     displayText = "processing: " + juce::String(displayedProgress) + "%";
