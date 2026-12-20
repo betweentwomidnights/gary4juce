@@ -1585,6 +1585,7 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
     aceMusicUI->restoreState(pendingAceMusicState);
     pendingAceMusicState = juce::var();
     aceMusicUI->onGenerate = [this] { generateAceMusic(); };
+    aceMusicUI->onStateChanged = [this] { persistEditorState(); };
     addChildComponent(*aceMusicUI);
 
     careyUI->onSubTabChanged = [this](CareyUI::SubTab tab)
@@ -2799,7 +2800,10 @@ void Gary4juceAudioProcessorEditor::updateAllGenerationButtonStates()
     updateTerryEnablementSnapshot();
     updateCareyEnablementSnapshot();
     if (aceMusicUI)
+    {
         aceMusicUI->setGenerationAvailable(isServiceReachable(ServiceType::AceMusic), isGenerating);
+        aceMusicUI->setAudioSourceAvailability(savedSamples > 0, hasOutputAudio);
+    }
     updateYueyEnablementSnapshot();
     updateFoundationEnablementSnapshot();
     updateSA3EnablementSnapshot();
@@ -4104,6 +4108,8 @@ void Gary4juceAudioProcessorEditor::handlePollingResponse(const juce::String& re
                     audioProcessor.setUndoTransformAvailable(false);
                     audioProcessor.setRetryAvailable(true);
                     const bool savedOutput = saveGeneratedAudio(audioData, responseVar);
+                    if (savedOutput && activeOperation == ActiveOp::AceMusicGenerate && aceMusicUI)
+                        aceMusicUI->setRenderedScore(responseObj->getProperty("abc").toString());
                     if (isYueyOp && savedOutput)
                     {
                         reportYueyWarnings(responseObj);
@@ -9683,7 +9689,7 @@ void Gary4juceAudioProcessorEditor::layoutModelSection(juce::Rectangle<int> sect
         {
             if (careyShowsAceMusic)
             {
-                preferredHeight = 255;
+                preferredHeight = 320;
                 break;
             }
             bool advancedOpen = false;

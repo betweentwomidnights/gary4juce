@@ -6,6 +6,8 @@
 #include "Yuey/YueyScoreTempo.h"
 #include "Components/Yuey/YueyStylePrompts.h"
 
+#include <map>
+
 namespace
 {
 using yuey::retimeAbcTempo;
@@ -648,6 +650,56 @@ void parseMeter(const juce::String& meter, int& numerator, int& denominator)
         denominator = 4;
     }
 }
+
+double aceMusicScoreSeconds(const juce::String& abc)
+{
+    const auto fraction = [](const juce::String& text)
+    {
+        const auto parts = juce::StringArray::fromTokens(text.trim(), "/", "");
+        if (parts.size() != 2 || parts[0].getIntValue() <= 0 || parts[1].getIntValue() <= 0)
+            return 0.0;
+        return static_cast<double>(parts[0].getIntValue()) / parts[1].getIntValue();
+    };
+    double meter = 0.0, quarterBpm = 0.0;
+    juce::String voice;
+    std::map<juce::String, int> bars;
+    juce::StringArray lines;
+    lines.addLines(abc);
+    for (const auto& raw : lines)
+    {
+        const auto line = raw.upToFirstOccurrenceOf("%", false, false).trim();
+        if (line.isEmpty())
+            continue;
+        if (line.startsWith("M:"))
+            meter = fraction(line.substring(2));
+        else if (line.startsWith("Q:"))
+            quarterBpm = 4.0 * fraction(line.substring(2).upToFirstOccurrenceOf("=", false, false))
+                * line.fromFirstOccurrenceOf("=", false, false).getDoubleValue();
+        else if (line.startsWith("V:"))
+            voice = line.substring(2).trim().upToFirstOccurrenceOf(" ", false, false);
+        else if (line.length() < 2 || line[1] != ':')
+        {
+            // SheetSage2 and the MIDI importer write one completed measure per barline.
+            // Count each voice separately and treat a double barline as one boundary.
+            bool inBarline = true;
+            for (const auto c : line)
+            {
+                if (c == '|')
+                {
+                    if (!inBarline)
+                        ++bars[voice];
+                    inBarline = true;
+                }
+                else if (juce::CharacterFunctions::isLetter(c))
+                    inBarline = false;
+            }
+        }
+    }
+    int count = 0;
+    for (const auto& [name, length] : bars)
+        count = juce::jmax(count, length);
+    return quarterBpm > 0.0 ? 240.0 * meter * count / quarterBpm : 0.0;
+}
 }  // namespace
 
 void Gary4juceAudioProcessorEditor::readYueyMidi(YueyMidiInput& input, const juce::File& file)
@@ -821,6 +873,8 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
 
     const auto action = aceMusicUI->getAction();
     const bool remixing = action == AceMusicUI::Action::Remix;
+    const auto& score = aceMusicUI->getScore();
+    const bool renderingScore = action == AceMusicUI::Action::Generate && score.isNotEmpty();
     if (!juce::JUCEApplicationBase::isStandaloneApp())
         aceMusicUI->setHostBpm(audioProcessor.getCurrentBPM());
     const auto bpm = aceMusicUI->getBpm();
@@ -829,10 +883,12 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
     const auto meterNumerator = meter.upToFirstOccurrenceOf("/", false, false).getIntValue();
     const auto meterDenominator = meter.fromFirstOccurrenceOf("/", false, false).getIntValue();
     const auto bars = aceMusicUI->getBars();
-    const auto duration = 240.0 * bars * meterNumerator / (bpm * meterDenominator);
-    if (!remixing && (!std::isfinite(duration) || duration <= 0.0 || duration > 600.0 || bpm > 400.0))
+    const auto duration = renderingScore ? aceMusicScoreSeconds(score)
+        : 240.0 * bars * meterNumerator / (bpm * meterDenominator);
+    if (!remixing && (!std::isfinite(duration) || duration <= 0.0 || duration > 600.0 || (!renderingScore && bpm > 400.0)))
     {
-        showStatusMessage("choose a valid tempo and bar count for ACE Music", 5000);
+        showStatusMessage(renderingScore ? "use an ABC score with tempo, meter, and complete bars (up to 10 minutes)"
+                                         : "choose a valid tempo and bar count for ACE Music", 5000);
         return;
     }
 
@@ -846,6 +902,14 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
             payload->setProperty("language", language);
     }
     payload->setProperty("seed", -1);
+    if (renderingScore)
+    {
+        payload->setProperty("abc", score);
+        payload->setProperty("duration", duration);
+        submitSongJson("/generate", juce::JSON::toString(juce::var(payload.release())),
+                       ActiveOp::AceMusicGenerate, "rendering the edited score");
+        return;
+    }
     if (action != AceMusicUI::Action::Generate)
     {
         const auto source = aceMusicUI->usesRecording() ? getGaryBufferFile() : getGaryOutputFile();

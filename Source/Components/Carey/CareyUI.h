@@ -27,6 +27,8 @@ public:
     void resized() override;
     void setHostBpm(double bpm);
     void setGenerationAvailable(bool online, bool generating);
+    void setAudioSourceAvailability(bool recording, bool output);
+    void setRenderedScore(const juce::String& abc);
     juce::String getPrompt() const { return promptText.trim(); }
     juce::String getLyrics() const { return lyricsText.trim(); }
     juce::String getLyricsLanguage() const { return lyricsLanguage; }
@@ -37,30 +39,39 @@ public:
     bool getInstrumental() const { return instrumental.getToggleState(); }
     bool getModelPlanning() const { return planning.getToggleState(); }
     Action getAction() const { return action; }
-    bool usesRecording() const { return audioSource.getSelectedId() == 1; }
+    bool usesRecording() const { return recordingSource; }
+    const juce::String& getScore() const { return inputScore; }
     juce::var saveState() const;
     void restoreState(const juce::var&);
     std::function<void()> onGenerate;
+    std::function<void()> onStateChanged;
 
 private:
     void openPromptPopout();
     void openLyricsEditor();
+    void openScoreEditor();
     void rollPrompt();
     void setPromptText(const juce::String&);
+    void setAction(Action);
     void updateControls();
+    int layoutContent(int width);
     const bool standalone = juce::JUCEApplicationBase::isStandaloneApp();
     double hostBpm = 120.0;
     bool online = false, generating = false;
+    bool recordingSource = true, hasRecording = false, hasOutput = false;
     Action action = Action::Generate;
+    juce::Component content;
+    juce::Viewport viewport;
     CustomTextEditor prompt;
-    juce::String promptText, lyricsText, lyricsLanguage;
+    juce::String promptText, lyricsText, lyricsLanguage, inputScore, renderedScore;
     juce::Component::SafePointer<CustomTextEditor> popoutPrompt;
-    juce::Component::SafePointer<juce::DialogWindow> promptWindow, lyricsWindow;
-    CustomComboBox keyRoot, keyMode, meter, bars, audioSource;
+    juce::Component::SafePointer<juce::DialogWindow> promptWindow, lyricsWindow, scoreWindow;
+    CustomComboBox keyRoot, keyMode, meter, bars;
     BpmControl bpm;
-    juce::Label promptLabel, hostTempo, keyLabel, meterLabel, barsLabel, tempoLabel;
+    juce::Label promptLabel, hostTempo, keyLabel, meterLabel, barsLabel, tempoLabel, sourceLabel;
     juce::ToggleButton planning { "Let ACE Music plan" }, instrumental { "instrumental" };
-    CustomButton promptPopoutButton, diceButton, lyricsButton, generate, continueAudio, remix;
+    CustomButton generateTab, remixTab, continueTab, actionButton;
+    CustomButton promptPopoutButton, diceButton, lyricsButton, recordingButton, outputButton, scoreButton;
 };
 
 class CareyUI : public juce::Component
