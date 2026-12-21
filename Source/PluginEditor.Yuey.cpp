@@ -885,10 +885,11 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
     const auto meterNumerator = meter.upToFirstOccurrenceOf("/", false, false).getIntValue();
     const auto meterDenominator = meter.fromFirstOccurrenceOf("/", false, false).getIntValue();
     const auto bars = aceMusicUI->getBars();
-    const auto duration = naturalLength ? AceMusicUI::kNaturalLengthCeiling
+    const auto duration = naturalLength ? 0.0
         : renderingScore ? aceMusicScoreSeconds(score)
         : 240.0 * bars * meterNumerator / (bpm * meterDenominator);
-    if (!remixing && (!std::isfinite(duration) || duration < 0.08 || duration > 600.0 || (!renderingScore && bpm > 400.0)))
+    if (!remixing && ((!naturalLength && (!std::isfinite(duration) || duration < 0.08 || duration > 600.0))
+                      || (!renderingScore && bpm > 400.0)))
     {
         showStatusMessage(renderingScore ? "use an ABC score with tempo, meter, and complete bars (up to 10 minutes)"
                                          : "choose a valid tempo and bar count for ACE Music", 5000);
@@ -905,17 +906,15 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
             payload->setProperty("language", language);
     }
     payload->setProperty("seed", -1);
-    const auto setRenderLength = [&](double ceiling, double sourceSeconds = 0.0)
+    const auto setFixedLength = [&](double seconds)
     {
-        // Leave the final quarter of the new audio budget for the model to end the song.
-        const auto target = naturalLength ? sourceSeconds + 0.75 * (ceiling - sourceSeconds) : ceiling;
-        payload->setProperty("target_duration", target);
-        payload->setProperty("max_duration", ceiling);
+        payload->setProperty("target_duration", seconds);
+        payload->setProperty("max_duration", seconds);
     };
     if (renderingScore)
     {
         payload->setProperty("abc", score);
-        setRenderLength(duration);
+        setFixedLength(duration);
         submitSongJson("/generate", juce::JSON::toString(juce::var(payload.release())),
                        ActiveOp::AceMusicGenerate, "rendering the edited score");
         return;
@@ -942,12 +941,7 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
             showStatusMessage("ACE Music continuation needs a mono or stereo source up to 40 seconds", 6000);
             return;
         }
-        const double totalSeconds = remixing ? sourceSeconds : naturalLength ? duration : sourceSeconds + duration;
-        if (naturalLength && totalSeconds - sourceSeconds < 0.08)
-        {
-            showStatusMessage("choose fixed bars to continue this source past two minutes", 5000);
-            return;
-        }
+        const double totalSeconds = remixing ? sourceSeconds : sourceSeconds + duration;
         // Base64 must fit the server's 64 MiB JSON limit with room for the prompt and lyrics.
         if (totalSeconds > 600.0 || source.getSize() > 47 * 1024 * 1024)
         {
@@ -963,19 +957,22 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
         payload->setProperty("audio_data", juce::Base64::toBase64(audio.getData(), audio.getSize()));
         if (!remixing)
         {
-            setRenderLength(totalSeconds, sourceSeconds);
+            if (!naturalLength)
+                setFixedLength(totalSeconds);
             payload->setProperty("continuation_method", continuingScore ? "score" : "audio");
         }
         submitSongJson(remixing ? "/cover" : "/continue", juce::JSON::toString(juce::var(payload.release())),
                        ActiveOp::AceMusicGenerate, remixing ? "remixing the transcribed score"
-                           : continuingScore ? "continuing the transcribed score" : "continuing source audio");
+                           : continuingScore ? "continuing the transcribed score" : "continuing source audio",
+                       naturalLength ? std::optional{sourceSeconds} : std::nullopt);
         return;
     }
 
     payload->setProperty("bpm", bpm);
     payload->setProperty("meter", meterNumerator);
     payload->setProperty("meter_denominator", meterDenominator);
-    setRenderLength(duration);
+    if (!naturalLength)
+        setFixedLength(duration);
     if (key != "none")
         payload->setProperty("key", key);
     if (aceMusicUI->getModelPlanning())
@@ -989,13 +986,15 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
         payload->setProperty("abc", makeYueyScaffoldAbc(bpm, key, meter, bars, variation, true));
     }
     submitSongJson("/generate", juce::JSON::toString(juce::var(payload.release())),
-                   ActiveOp::AceMusicGenerate, "creating with ACE Music");
+                   ActiveOp::AceMusicGenerate, "creating with ACE Music",
+                   naturalLength ? std::optional{0.0} : std::nullopt);
 }
 
 void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
                                                    const juce::String& json,
                                                    ActiveOp operation,
-                                                   const juce::String& activity)
+                                                   const juce::String& activity,
+                                                   std::optional<double> naturalSourceSeconds)
 {
     const bool aceMusic = operation == ActiveOp::AceMusicGenerate;
     if (aceMusic)
@@ -1022,14 +1021,18 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
     repaint();
 
     const auto generationToken = beginGenerationAsyncWork();
-    captureGenerationRequest(generationToken, aceMusic ? "acemusic" : "yuey", endpoint, request);
+    if (!naturalSourceSeconds)
+        captureGenerationRequest(generationToken, aceMusic ? "acemusic" : "yuey", endpoint, request);
     const std::weak_ptr<std::atomic<bool>> asyncAlive = editorAsyncAlive;
     auto* editor = this;
 
     juce::Thread::launch([asyncAlive, editor, generationToken, requestUrl, propsUrl, json, activity, name,
-                          needsValidatedPlanning]()
+                          needsValidatedPlanning, naturalSourceSeconds, request, endpoint]()
     {
         juce::String responseText;
+        juce::String validationError;
+        auto postBody = json;
+        double naturalCeiling = AceMusicUI::kNaturalLengthCeiling;
         int statusCode = 0;
         bool durationSupported = propsUrl.isEmpty();
         bool planningSupported = !needsValidatedPlanning;
@@ -1049,17 +1052,36 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
                         durationSupported = static_cast<bool>(object->getProperty("separate_duration_limits"));
                         planningSupported = !needsValidatedPlanning
                             || static_cast<bool>(object->getProperty("validated_score_planning"));
+                        const auto declaredCeiling = static_cast<double>(object->getProperty("natural_max_seconds"));
+                        if (declaredCeiling >= AceMusicUI::kNaturalLengthCeiling && declaredCeiling <= 600.0)
+                            naturalCeiling = declaredCeiling;
                     }
                 }
             }
-            if (durationSupported && planningSupported)
-                if (auto stream = ServiceRequests::open(juce::URL(requestUrl).withPOSTData(json), options))
+            if (naturalSourceSeconds && durationSupported && planningSupported)
+            {
+                const auto source = *naturalSourceSeconds;
+                if (naturalCeiling - source < 0.08)
+                    validationError = "raise the natural length limit in gary4local or choose fixed bars";
+                else if (auto* object = request.getDynamicObject())
+                {
+                    // Reserve the final quarter of the new audio budget for the ending.
+                    object->setProperty("target_duration", source + 0.75 * (naturalCeiling - source));
+                    object->setProperty("max_duration", naturalCeiling);
+                    postBody = juce::JSON::toString(request);
+                }
+                else
+                    validationError = "could not prepare the ACE Music request";
+            }
+            if (durationSupported && planningSupported && validationError.isEmpty())
+                if (auto stream = ServiceRequests::open(juce::URL(requestUrl).withPOSTData(postBody), options))
                     responseText = stream->readEntireStreamAsString();
         }
         catch (...) {}
 
         juce::MessageManager::callAsync([asyncAlive, editor, generationToken,
-                                         responseText, statusCode, activity, name, durationSupported, planningSupported]()
+                                         responseText, statusCode, activity, name, durationSupported, planningSupported,
+                                         naturalSourceSeconds, request, endpoint, validationError]()
         {
             const auto alive = asyncAlive.lock();
             if (alive == nullptr || !alive->load(std::memory_order_acquire)) return;
@@ -1077,6 +1099,11 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
                 editor->repaint();
             };
 
+            if (validationError.isNotEmpty())
+            {
+                fail(validationError);
+                return;
+            }
             if (statusCode >= 200 && statusCode < 300 && !durationSupported)
             {
                 fail("update ACE Music to v0.1.5 in gary4local");
@@ -1123,6 +1150,8 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
                 return;
             }
 
+            if (naturalSourceSeconds)
+                editor->captureGenerationRequest(generationToken, "acemusic", endpoint, request);
             editor->showStatusMessage(activity + "...", 2500);
             editor->startPollingForResults(sessionId);
         });

@@ -116,7 +116,7 @@ AceMusicUI::AceMusicUI()
             if (onStateChanged) onStateChanged();
         };
     naturalLengthButton.setButtonText("let ACE Music choose");
-    naturalLengthButton.setTooltip("let the model end the render up to 2:00 total, including any source audio. It may still reach the limit.");
+    naturalLengthButton.setTooltip("let the model end the render up to the server's natural length limit, including any source audio. The default is 2:00.");
     fixedLengthButton.setButtonText("fixed bars");
     fixedLengthButton.setTooltip("use the selected bar count for the duration");
     for (auto* button : { &naturalLengthButton, &fixedLengthButton })

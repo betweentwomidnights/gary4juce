@@ -30,6 +30,7 @@
 #include <atomic>
 #include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 #include <cstdint>
 
@@ -585,7 +586,8 @@ private:
     void submitSongJson(const juce::String& endpoint,
                         const juce::String& json,
                         ActiveOp operation,
-                        const juce::String& activity);
+                        const juce::String& activity,
+                        std::optional<double> naturalSourceSeconds = std::nullopt);
     void updateYueyEnablementSnapshot();
     void applyYueyPlanMetadata(const juce::String& abc);
     // symbolicMode and adoptPlan are for a score that came from a MIDI file: it conditions with its
