@@ -21,6 +21,7 @@ class AceMusicUI final : public juce::Component
 {
 public:
     enum class Action { Generate, Continue, Remix };
+    static constexpr double kNaturalLengthCeiling = 120.0;
 
     AceMusicUI();
     ~AceMusicUI() override;
@@ -41,6 +42,7 @@ public:
     Action getAction() const { return action; }
     bool usesRecording() const { return recordingSource; }
     bool usesScoreContinuation() const { return scoreContinuation; }
+    bool usesNaturalLength() const;
     const juce::String& getScore() const { return inputScore; }
     juce::var saveState() const;
     void restoreState(const juce::var&);
@@ -55,14 +57,17 @@ private:
     void setPromptText(const juce::String&);
     void setAction(Action);
     void updateControls();
+    bool canChooseLength() const;
     int layoutContent(int width);
     const bool standalone = juce::JUCEApplicationBase::isStandaloneApp();
     double hostBpm = 120.0;
     bool online = false, generating = false;
     bool recordingSource = true, hasRecording = false, hasOutput = false;
     bool scoreContinuation = false;
+    bool naturalGenerateLength = false, naturalContinueLength = false;
     Action action = Action::Generate;
     juce::Component content;
+    CustomLookAndFeel scrollbarLookAndFeel;
     juce::Viewport viewport;
     CustomTextEditor prompt;
     juce::String promptText, lyricsText, lyricsLanguage, inputScore, renderedScore;
@@ -76,6 +81,7 @@ private:
     CustomButton generateTab, remixTab, continueTab, actionButton;
     CustomButton promptPopoutButton, diceButton, lyricsButton, scoreButton;
     CustomButton audioContinuationButton, scoreContinuationButton;
+    CustomButton naturalLengthButton, fixedLengthButton;
 };
 
 class CareyUI : public juce::Component

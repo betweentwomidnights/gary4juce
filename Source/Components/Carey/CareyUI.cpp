@@ -40,6 +40,7 @@ AceMusicUI::AceMusicUI()
     bars.setSelectedId(8, juce::dontSendNotification);
     keyRoot.onChange = [this] { updateControls(); };
     planning.setTooltip("Have Flash write an ABC score using your tempo and key. When off, a selected key uses the same chord progressions as YuE.");
+    planning.onClick = [this] { updateControls(); };
     instrumental.setToggleState(true, juce::dontSendNotification);
     instrumental.onClick = [this] { updateControls(); };
     bpm.setRange(40.0, 300.0, 0.01);
@@ -114,12 +115,26 @@ AceMusicUI::AceMusicUI()
             updateControls();
             if (onStateChanged) onStateChanged();
         };
+    naturalLengthButton.setButtonText("let ACE Music choose");
+    naturalLengthButton.setTooltip("let the model end the render up to 2:00 total, including any source audio. It may still reach the limit.");
+    fixedLengthButton.setButtonText("fixed bars");
+    fixedLengthButton.setTooltip("use the selected bar count for the duration");
+    for (auto* button : { &naturalLengthButton, &fixedLengthButton })
+        button->onClick = [this, button]
+        {
+            auto& natural = action == Action::Continue ? naturalContinueLength : naturalGenerateLength;
+            natural = button == &naturalLengthButton;
+            updateControls();
+            if (onStateChanged) onStateChanged();
+        };
     scoreButton.setButtonStyle(CustomButton::ButtonStyle::Terry);
     scoreButton.setTooltip("edit an ABC score or import a melody or chord MIDI clip");
     scoreButton.onClick = [this] { openScoreEditor(); };
 
     viewport.setViewedComponent(&content, false);
     viewport.setScrollBarsShown(true, false);
+    scrollbarLookAndFeel.setScrollbarAccentColour(Theme::Colors::Terry);
+    viewport.getVerticalScrollBar().setLookAndFeel(&scrollbarLookAndFeel);
     addAndMakeVisible(viewport);
     for (auto* child : { static_cast<juce::Component*>(&prompt), static_cast<juce::Component*>(&promptLabel),
                         static_cast<juce::Component*>(&promptPopoutButton), static_cast<juce::Component*>(&diceButton),
@@ -127,6 +142,7 @@ AceMusicUI::AceMusicUI()
                         static_cast<juce::Component*>(&instrumental), static_cast<juce::Component*>(&sourceLabel),
                         static_cast<juce::Component*>(&recordingButton), static_cast<juce::Component*>(&outputButton),
                         static_cast<juce::Component*>(&audioContinuationButton), static_cast<juce::Component*>(&scoreContinuationButton),
+                        static_cast<juce::Component*>(&naturalLengthButton), static_cast<juce::Component*>(&fixedLengthButton),
                         static_cast<juce::Component*>(&scoreButton) })
         content.addAndMakeVisible(*child);
     for (auto* child : { static_cast<juce::Component*>(&keyRoot), static_cast<juce::Component*>(&keyMode),
@@ -143,6 +159,7 @@ AceMusicUI::~AceMusicUI()
     if (promptWindow != nullptr) promptWindow->exitModalState(0);
     if (lyricsWindow != nullptr) lyricsWindow->exitModalState(0);
     if (scoreWindow != nullptr) scoreWindow->exitModalState(0);
+    viewport.getVerticalScrollBar().setLookAndFeel(nullptr);
     viewport.setViewedComponent(nullptr);
 }
 
@@ -156,11 +173,12 @@ void AceMusicUI::resized()
     continueTab.setBounds(tabs.reduced(2));
     chrome.removeFromTop(5);
 
-    if (action != Action::Remix)
+    const bool fixedLength = !usesNaturalLength();
+    if (action == Action::Generate || (action == Action::Continue && fixedLength))
     {
         auto labels = chrome.removeFromTop(16);
         auto options = chrome.removeFromTop(30);
-        const int column = options.getWidth() / (action == Action::Generate ? 5 : 3);
+        const int column = options.getWidth() / ((action == Action::Generate ? 4 : 2) + (fixedLength ? 1 : 0));
         tempoLabel.setBounds(labels.removeFromLeft(column));
         const auto tempo = options.removeFromLeft(column).reduced(2);
         bpm.setBounds(tempo);
@@ -171,10 +189,13 @@ void AceMusicUI::resized()
             keyRoot.setBounds(options.removeFromLeft(column).reduced(2));
             keyMode.setBounds(options.removeFromLeft(column).reduced(2));
         }
-        meterLabel.setBounds(labels.removeFromLeft(column));
-        meter.setBounds(options.removeFromLeft(column).reduced(2));
-        barsLabel.setBounds(labels);
-        bars.setBounds(options.reduced(2));
+        meterLabel.setBounds(fixedLength ? labels.removeFromLeft(column) : labels);
+        meter.setBounds((fixedLength ? options.removeFromLeft(column) : options).reduced(2));
+        if (fixedLength)
+        {
+            barsLabel.setBounds(labels);
+            bars.setBounds(options.reduced(2));
+        }
     }
 
     auto footer = chrome.removeFromBottom(ScrollingPanel::kFooterHeight);
@@ -185,7 +206,7 @@ void AceMusicUI::resized()
 
 int AceMusicUI::layoutContent(int width)
 {
-    auto area = juce::Rectangle<int>(0, 0, width, 200).reduced(2, 0);
+    auto area = juce::Rectangle<int>(0, 0, width, 240).reduced(2, 0);
     promptLabel.setBounds(area.removeFromTop(18));
     auto row = area.removeFromTop(28);
     promptPopoutButton.setBounds(row.removeFromLeft(22).withSizeKeepingCentre(22, 22));
@@ -199,7 +220,13 @@ int AceMusicUI::layoutContent(int width)
     instrumental.setBounds(toggles.removeFromLeft(116));
     if (action == Action::Generate)
         planning.setBounds(toggles.removeFromLeft(168));
-    else
+    if (canChooseLength())
+    {
+        auto length = area.removeFromTop(30);
+        naturalLengthButton.setBounds(length.removeFromLeft(150).reduced(2));
+        fixedLengthButton.setBounds(length.removeFromLeft(100).reduced(2));
+    }
+    if (action != Action::Generate)
     {
         sourceLabel.setBounds(area.removeFromTop(16));
         auto sources = area.removeFromTop(28);
@@ -261,12 +288,24 @@ void AceMusicUI::setAction(Action next)
     if (onStateChanged) onStateChanged();
 }
 
+bool AceMusicUI::canChooseLength() const
+{
+    return action == Action::Continue
+        || (action == Action::Generate && inputScore.isEmpty() && (getModelPlanning() || getKey() == "none"));
+}
+
+bool AceMusicUI::usesNaturalLength() const
+{
+    return canChooseLength() && (action == Action::Continue ? naturalContinueLength : naturalGenerateLength);
+}
+
 void AceMusicUI::updateControls()
 {
     const bool creating = action == Action::Generate;
     const bool continuing = action == Action::Continue;
     const bool hasScore = creating && inputScore.isNotEmpty();
-    const bool showTiming = creating || continuing;
+    const bool naturalLength = usesNaturalLength();
+    const bool showTiming = creating || (continuing && !naturalLength);
     const auto selected = CustomButton::ButtonStyle::Standard;
     const auto unselected = CustomButton::ButtonStyle::Inactive;
     generateTab.setButtonStyle(creating ? selected : unselected);
@@ -276,9 +315,10 @@ void AceMusicUI::updateControls()
                           static_cast<juce::Component*>(&keyLabel), static_cast<juce::Component*>(&planning) })
         control->setVisible(creating);
     for (auto* control : { static_cast<juce::Component*>(&tempoLabel), static_cast<juce::Component*>(&meter),
-                          static_cast<juce::Component*>(&meterLabel), static_cast<juce::Component*>(&bars),
-                          static_cast<juce::Component*>(&barsLabel) })
+                          static_cast<juce::Component*>(&meterLabel) })
         control->setVisible(showTiming);
+    bars.setVisible(showTiming && !naturalLength);
+    barsLabel.setVisible(showTiming && !naturalLength);
     for (auto* control : { static_cast<juce::Component*>(&sourceLabel), static_cast<juce::Component*>(&recordingButton),
                           static_cast<juce::Component*>(&outputButton) })
         control->setVisible(!creating);
@@ -300,6 +340,10 @@ void AceMusicUI::updateControls()
     scoreContinuationButton.setVisible(continuing);
     audioContinuationButton.setButtonStyle(scoreContinuation ? unselected : selected);
     scoreContinuationButton.setButtonStyle(scoreContinuation ? selected : unselected);
+    naturalLengthButton.setVisible(canChooseLength());
+    fixedLengthButton.setVisible(canChooseLength());
+    naturalLengthButton.setButtonStyle(naturalLength ? CustomButton::ButtonStyle::Terry : unselected);
+    fixedLengthButton.setButtonStyle(naturalLength ? unselected : CustomButton::ButtonStyle::Terry);
     bars.setTooltip(continuing ? "length to add at the selected BPM and meter" : juce::String());
     scoreButton.setVisible(creating || ((!continuing || scoreContinuation) && renderedScore.isNotEmpty()));
     scoreButton.setButtonText(creating ? (hasScore ? "edit active score" : "score / import MIDI") : "edit last score");
@@ -331,6 +375,8 @@ juce::var AceMusicUI::saveState() const
     state->setProperty("instrumental", getInstrumental());
     state->setProperty("audioSource", recordingSource ? 1 : 2);
     state->setProperty("scoreContinuation", scoreContinuation);
+    state->setProperty("naturalGenerateLength", naturalGenerateLength);
+    state->setProperty("naturalContinueLength", naturalContinueLength);
     state->setProperty("action", static_cast<int>(action));
     state->setProperty("inputScore", inputScore);
     state->setProperty("renderedScore", renderedScore);
@@ -352,6 +398,8 @@ void AceMusicUI::restoreState(const juce::var& value)
     instrumental.setToggleState(static_cast<bool>(state->getProperty("instrumental")), juce::dontSendNotification);
     recordingSource = static_cast<int>(state->getProperty("audioSource")) != 2;
     scoreContinuation = static_cast<bool>(state->getProperty("scoreContinuation"));
+    naturalGenerateLength = static_cast<bool>(state->getProperty("naturalGenerateLength"));
+    naturalContinueLength = static_cast<bool>(state->getProperty("naturalContinueLength"));
     inputScore = state->getProperty("inputScore").toString();
     renderedScore = state->getProperty("renderedScore").toString();
     const int savedAction = static_cast<int>(state->getProperty("action"));

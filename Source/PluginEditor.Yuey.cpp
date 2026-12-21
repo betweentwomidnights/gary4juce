@@ -876,6 +876,7 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
     const bool continuingScore = action == AceMusicUI::Action::Continue && aceMusicUI->usesScoreContinuation();
     const auto& score = aceMusicUI->getScore();
     const bool renderingScore = action == AceMusicUI::Action::Generate && score.isNotEmpty();
+    const bool naturalLength = aceMusicUI->usesNaturalLength();
     if (!juce::JUCEApplicationBase::isStandaloneApp())
         aceMusicUI->setHostBpm(audioProcessor.getCurrentBPM());
     const auto bpm = aceMusicUI->getBpm();
@@ -884,7 +885,8 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
     const auto meterNumerator = meter.upToFirstOccurrenceOf("/", false, false).getIntValue();
     const auto meterDenominator = meter.fromFirstOccurrenceOf("/", false, false).getIntValue();
     const auto bars = aceMusicUI->getBars();
-    const auto duration = renderingScore ? aceMusicScoreSeconds(score)
+    const auto duration = naturalLength ? AceMusicUI::kNaturalLengthCeiling
+        : renderingScore ? aceMusicScoreSeconds(score)
         : 240.0 * bars * meterNumerator / (bpm * meterDenominator);
     if (!remixing && (!std::isfinite(duration) || duration <= 0.0 || duration > 600.0 || (!renderingScore && bpm > 400.0)))
     {
@@ -933,7 +935,12 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
             showStatusMessage("ACE Music continuation needs a mono or stereo source up to 40 seconds", 6000);
             return;
         }
-        const double totalSeconds = remixing ? sourceSeconds : sourceSeconds + duration;
+        const double totalSeconds = remixing ? sourceSeconds : naturalLength ? duration : sourceSeconds + duration;
+        if (naturalLength && totalSeconds - sourceSeconds < 0.08)
+        {
+            showStatusMessage("choose fixed bars to continue this source past two minutes", 5000);
+            return;
+        }
         // Base64 must fit the server's 64 MiB JSON limit with room for the prompt and lyrics.
         if (totalSeconds > 600.0 || source.getSize() > 47 * 1024 * 1024)
         {
