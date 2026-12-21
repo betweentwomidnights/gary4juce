@@ -3872,26 +3872,7 @@ void Gary4juceAudioProcessorEditor::handlePollingResponse(const juce::String& re
                 serverProgress = juce::jlimit(0, 100, serverProgress);
                 const bool aceMusic = getActiveOp() == ActiveOp::AceMusicGenerate;
                 if (aceMusic)
-                {
-                    const auto stage = responseObj->getProperty("stage").toString();
-                    const int step = responseObj->getProperty("step");
-                    const int total = responseObj->getProperty("total_steps");
-                    const bool hasCounter = total > 0 && step >= 0 && step <= total;
                     aceMusicHasProgress = serverProgress > 0;
-                    aceMusicStatusText = stage == "transcribe" ? "transcribing source"
-                        : stage == "encode" ? "encoding source audio"
-                        : stage == "plan" ? "planning the arrangement"
-                        : stage == "abc" ? "writing the score"
-                        : stage == "music" ? "sampling music tokens"
-                        : stage == "condition" ? "preparing the render"
-                        : stage == "flow" ? "rendering audio latents"
-                        : stage == "decode" ? "decoding the waveform"
-                        : "ACE Music is working";
-                    if (hasCounter)
-                        aceMusicStatusText << "  " << step << " / " << total;
-                    if (aceMusicHasProgress)
-                        aceMusicStatusText << "  ·  " << serverProgress << "%";
-                }
 
                 // NEW: Check for queue status information (from enhanced /task_notification)
                 bool hasValidQueueStatus = false;
@@ -4001,7 +3982,7 @@ void Gary4juceAudioProcessorEditor::handlePollingResponse(const juce::String& re
                 }
                 else if (aceMusic)
                 {
-                    showStatusMessage(aceMusicStatusText, 5000);
+                    showStatusMessage(aceMusicHasProgress ? "processing " + juce::String(serverProgress) + "%" : "processing...", 5000);
                     repaint();
                 }
                 else if (serverProgress > 0 || queueStatus == "ready")
@@ -7308,7 +7289,7 @@ void Gary4juceAudioProcessorEditor::drawOutputWaveform(juce::Graphics& g, const 
                     displayText = "generating: " + juce::String(displayedProgress) + "%";
                     break;
                 case ActiveOp::AceMusicGenerate:
-                    displayText = aceMusicStatusText;
+                    displayText = aceMusicHasProgress ? "processing " + juce::String(displayedProgress) + "%" : "processing...";
                     break;
                 default:
                     displayText = "processing: " + juce::String(displayedProgress) + "%";
@@ -9689,7 +9670,7 @@ void Gary4juceAudioProcessorEditor::layoutModelSection(juce::Rectangle<int> sect
         {
             if (careyShowsAceMusic)
             {
-                preferredHeight = 320;
+                preferredHeight = 355;
                 break;
             }
             bool advancedOpen = false;

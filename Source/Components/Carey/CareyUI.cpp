@@ -91,11 +91,29 @@ AceMusicUI::AceMusicUI()
     actionButton.onClick = [this] { if (onGenerate) onGenerate(); };
     addAndMakeVisible(actionButton);
 
-    sourceLabel.setText("audio source", juce::dontSendNotification);
-    recordingButton.setButtonText("recording");
-    recordingButton.onClick = [this] { recordingSource = true; updateControls(); };
-    outputButton.setButtonText("output audio");
-    outputButton.onClick = [this] { recordingSource = false; updateControls(); };
+    sourceLabel.setText("source", juce::dontSendNotification);
+    for (auto* button : { &recordingButton, &outputButton })
+    {
+        button->setRadioGroupId(4110);
+        button->setColour(juce::ToggleButton::tickColourId, Theme::Colors::Terry);
+        button->onClick = [this, button]
+        {
+            recordingSource = button == &recordingButton;
+            updateControls();
+            if (onStateChanged) onStateChanged();
+        };
+    }
+    audioContinuationButton.setButtonText("from audio");
+    audioContinuationButton.setTooltip("keep the source waveform and append new audio");
+    scoreContinuationButton.setButtonText("from score");
+    scoreContinuationButton.setTooltip("transcribe the source with SheetSage2, extend its score, and render a new performance");
+    for (auto* button : { &audioContinuationButton, &scoreContinuationButton })
+        button->onClick = [this, button]
+        {
+            scoreContinuation = button == &scoreContinuationButton;
+            updateControls();
+            if (onStateChanged) onStateChanged();
+        };
     scoreButton.setButtonStyle(CustomButton::ButtonStyle::Terry);
     scoreButton.setTooltip("edit an ABC score or import a melody or chord MIDI clip");
     scoreButton.onClick = [this] { openScoreEditor(); };
@@ -108,6 +126,7 @@ AceMusicUI::AceMusicUI()
                         static_cast<juce::Component*>(&lyricsButton), static_cast<juce::Component*>(&planning),
                         static_cast<juce::Component*>(&instrumental), static_cast<juce::Component*>(&sourceLabel),
                         static_cast<juce::Component*>(&recordingButton), static_cast<juce::Component*>(&outputButton),
+                        static_cast<juce::Component*>(&audioContinuationButton), static_cast<juce::Component*>(&scoreContinuationButton),
                         static_cast<juce::Component*>(&scoreButton) })
         content.addAndMakeVisible(*child);
     for (auto* child : { static_cast<juce::Component*>(&keyRoot), static_cast<juce::Component*>(&keyMode),
@@ -184,8 +203,14 @@ int AceMusicUI::layoutContent(int width)
     {
         sourceLabel.setBounds(area.removeFromTop(16));
         auto sources = area.removeFromTop(28);
-        recordingButton.setBounds(sources.removeFromLeft(100).reduced(2));
-        outputButton.setBounds(sources.removeFromLeft(108).reduced(2));
+        recordingButton.setBounds(sources.removeFromLeft(104));
+        outputButton.setBounds(sources.removeFromLeft(100));
+    }
+    if (action == Action::Continue)
+    {
+        auto methods = area.removeFromTop(30);
+        audioContinuationButton.setBounds(methods.removeFromLeft(108).reduced(2));
+        scoreContinuationButton.setBounds(methods.removeFromLeft(108).reduced(2));
     }
     if (scoreButton.isVisible())
         scoreButton.setBounds(area.removeFromTop(28).removeFromLeft(180).reduced(2));
@@ -267,16 +292,23 @@ void AceMusicUI::updateControls()
     bpm.setEnabled(!hasScore);
     planning.setEnabled(!hasScore);
     lyricsButton.setButtonText(getLyrics().isEmpty() ? "lyrics" : "lyrics*");
-    recordingButton.setButtonStyle(recordingSource ? selected : unselected);
-    outputButton.setButtonStyle(recordingSource ? unselected : selected);
-    scoreButton.setVisible(creating || (action == Action::Remix && renderedScore.isNotEmpty()));
+    recordingButton.setToggleState(recordingSource, juce::dontSendNotification);
+    outputButton.setToggleState(!recordingSource, juce::dontSendNotification);
+    recordingButton.setEnabled(hasRecording);
+    outputButton.setEnabled(hasOutput);
+    audioContinuationButton.setVisible(continuing);
+    scoreContinuationButton.setVisible(continuing);
+    audioContinuationButton.setButtonStyle(scoreContinuation ? unselected : selected);
+    scoreContinuationButton.setButtonStyle(scoreContinuation ? selected : unselected);
+    bars.setTooltip(continuing ? "length to add at the selected BPM and meter" : juce::String());
+    scoreButton.setVisible(creating || ((!continuing || scoreContinuation) && renderedScore.isNotEmpty()));
     scoreButton.setButtonText(creating ? (hasScore ? "edit active score" : "score / import MIDI") : "edit last score");
     const bool sourceReady = creating || (recordingSource ? hasRecording : hasOutput);
     actionButton.setEnabled(online && !generating && sourceReady && getPrompt().isNotEmpty());
     actionButton.setButtonText(creating ? (hasScore ? "render score" : "generate") : continuing ? "continue" : "score remix");
     actionButton.setTooltip(!online ? "Start ACE Music in gary4local using the local backend."
         : !sourceReady ? (recordingSource ? "record or import audio first" : "generate or load output audio first")
-        : continuing ? "keep the source audio and append the selected number of bars"
+        : continuing ? (scoreContinuation ? scoreContinuationButton.getTooltip() : audioContinuationButton.getTooltip())
         : creating ? juce::String() : "transcribe the source and perform its score in the prompted style");
     resized();
 }
@@ -298,6 +330,7 @@ juce::var AceMusicUI::saveState() const
     state->setProperty("plan", getModelPlanning());
     state->setProperty("instrumental", getInstrumental());
     state->setProperty("audioSource", recordingSource ? 1 : 2);
+    state->setProperty("scoreContinuation", scoreContinuation);
     state->setProperty("action", static_cast<int>(action));
     state->setProperty("inputScore", inputScore);
     state->setProperty("renderedScore", renderedScore);
@@ -318,6 +351,7 @@ void AceMusicUI::restoreState(const juce::var& value)
     planning.setToggleState(static_cast<bool>(state->getProperty("plan")), juce::dontSendNotification);
     instrumental.setToggleState(static_cast<bool>(state->getProperty("instrumental")), juce::dontSendNotification);
     recordingSource = static_cast<int>(state->getProperty("audioSource")) != 2;
+    scoreContinuation = static_cast<bool>(state->getProperty("scoreContinuation"));
     inputScore = state->getProperty("inputScore").toString();
     renderedScore = state->getProperty("renderedScore").toString();
     const int savedAction = static_cast<int>(state->getProperty("action"));
@@ -769,7 +803,7 @@ void AceMusicUI::openScoreEditor()
         scoreWindow->toFront(true);
         return;
     }
-    const auto initial = action == Action::Remix || inputScore.isEmpty() ? renderedScore : inputScore;
+    const auto initial = action == Action::Generate && inputScore.isNotEmpty() ? inputScore : renderedScore;
     juce::Component::SafePointer<AceMusicUI> safe(this);
     auto* dialog = new AceMusicScoreDialog(initial, renderedScore, juce::roundToInt(getBpm()), getMeter(),
         [safe](const juce::String& score)

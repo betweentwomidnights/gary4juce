@@ -40,6 +40,7 @@ public:
     bool getModelPlanning() const { return planning.getToggleState(); }
     Action getAction() const { return action; }
     bool usesRecording() const { return recordingSource; }
+    bool usesScoreContinuation() const { return scoreContinuation; }
     const juce::String& getScore() const { return inputScore; }
     juce::var saveState() const;
     void restoreState(const juce::var&);
@@ -59,6 +60,7 @@ private:
     double hostBpm = 120.0;
     bool online = false, generating = false;
     bool recordingSource = true, hasRecording = false, hasOutput = false;
+    bool scoreContinuation = false;
     Action action = Action::Generate;
     juce::Component content;
     juce::Viewport viewport;
@@ -70,8 +72,10 @@ private:
     BpmControl bpm;
     juce::Label promptLabel, hostTempo, keyLabel, meterLabel, barsLabel, tempoLabel, sourceLabel;
     juce::ToggleButton planning { "Let ACE Music plan" }, instrumental { "instrumental" };
+    juce::ToggleButton recordingButton { "recording" }, outputButton { "output" };
     CustomButton generateTab, remixTab, continueTab, actionButton;
-    CustomButton promptPopoutButton, diceButton, lyricsButton, recordingButton, outputButton, scoreButton;
+    CustomButton promptPopoutButton, diceButton, lyricsButton, scoreButton;
+    CustomButton audioContinuationButton, scoreContinuationButton;
 };
 
 class CareyUI : public juce::Component

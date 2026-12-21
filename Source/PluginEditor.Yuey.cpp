@@ -873,6 +873,7 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
 
     const auto action = aceMusicUI->getAction();
     const bool remixing = action == AceMusicUI::Action::Remix;
+    const bool continuingScore = action == AceMusicUI::Action::Continue && aceMusicUI->usesScoreContinuation();
     const auto& score = aceMusicUI->getScore();
     const bool renderingScore = action == AceMusicUI::Action::Generate && score.isNotEmpty();
     if (!juce::JUCEApplicationBase::isStandaloneApp())
@@ -927,7 +928,7 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
             return;
         }
         const double sourceSeconds = static_cast<double>(reader->lengthInSamples) / reader->sampleRate;
-        if (!remixing && (sourceSeconds > 40.0 || reader->numChannels > 2))
+        if (!remixing && !continuingScore && (sourceSeconds > 40.0 || reader->numChannels > 2))
         {
             showStatusMessage("ACE Music continuation needs a mono or stereo source up to 40 seconds", 6000);
             return;
@@ -949,10 +950,11 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
         if (!remixing)
         {
             payload->setProperty("duration", totalSeconds);
-            payload->setProperty("continuation_method", "audio");
+            payload->setProperty("continuation_method", continuingScore ? "score" : "audio");
         }
         submitSongJson(remixing ? "/cover" : "/continue", juce::JSON::toString(juce::var(payload.release())),
-                       ActiveOp::AceMusicGenerate, remixing ? "remixing the transcribed score" : "continuing source audio");
+                       ActiveOp::AceMusicGenerate, remixing ? "remixing the transcribed score"
+                           : continuingScore ? "continuing the transcribed score" : "continuing source audio");
         return;
     }
 
@@ -984,10 +986,7 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
 {
     const bool aceMusic = operation == ActiveOp::AceMusicGenerate;
     if (aceMusic)
-    {
-        aceMusicStatusText = "ACE Music is working";
         aceMusicHasProgress = false;
-    }
     const auto service = aceMusic ? ServiceType::AceMusic : ServiceType::Yuey;
     const juce::String name = aceMusic ? "ACE Music" : "yuey";
     const auto requestUrl = getServiceUrl(service, endpoint);

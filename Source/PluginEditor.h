@@ -449,7 +449,6 @@ private:
     std::unique_ptr<CareyUI> careyUI;
     std::unique_ptr<AceMusicUI> aceMusicUI;
     juce::var pendingAceMusicState;
-    juce::String aceMusicStatusText;
     bool aceMusicHasProgress = false;
     CareyUI::SubTab currentCareySubTab = CareyUI::SubTab::Lego;
     bool currentCareyLegoAdvancedOpen = false;
