@@ -357,7 +357,8 @@ int OutputMetadataTest::run(const juce::File& root)
 
 int main(int argc, char** argv)
 {
-    if (argc != 2) return 2;
+    // An empty folder would match an unset variable, and run this against the user's own data.
+    if (argc != 2 || juce::String(argv[1]).trim().isEmpty()) return 2;
     juce::ScopedJuceInitialiser_GUI gui;
     return OutputMetadataTest::run(juce::File(argv[1]));
 }

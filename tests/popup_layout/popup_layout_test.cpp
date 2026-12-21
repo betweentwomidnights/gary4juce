@@ -40,7 +40,86 @@ void dispatch()
 }
 }
 
-struct PopupLayoutTest { static int run(const juce::File&); };
+struct PopupLayoutTest { static int run(const juce::File&); static void barCounts(Gary4juceAudioProcessorEditor&, const juce::File&); };
+// The vocal and length rows are the tightest on these tabs. Checked in the editor itself, since
+// its margins and the tab's scrollbar decide how much of each row is left.
+void PopupLayoutTest::barCounts(Gary4juceAudioProcessorEditor& editor, const juce::File& root)
+{
+    using Tab = Gary4juceAudioProcessorEditor::ModelTab;
+    editor.setEditorLayoutMode(Gary4juceAudioProcessorEditor::EditorLayoutMode::Compact);
+    for (const bool ace : { true, false })
+        for (const bool create : { true, false })
+        {
+            editor.careyShowsAceMusic = ace;
+            editor.switchToTab(ace ? Tab::Carey : Tab::Yuey);
+            auto& ui = ace ? *editor.aceMusicUI : *editor.yueyUI;
+            ui.setCurrentSubTab(create ? YueyUI::SubTab::Create : YueyUI::SubTab::Continue);
+            ui.setCreateLetYueyPlan(true);
+            ui.setCreateLength(true, 64);
+            ui.setContinueLength(true, 64);
+            editor.resized();
+            ui.resized();  // as the row's own buttons do; its bounds have not changed
+            int found = 0;
+            const std::function<void(juce::Component&)> visit = [&](juce::Component& parent)
+            {
+                for (auto* child : parent.getChildren())
+                {
+                    if (!child->isVisible()) continue;
+                    int text = 0, room = 0;
+                    juce::String words;
+                    auto* button = dynamic_cast<CustomButton*>(child);
+                    auto* combo = dynamic_cast<juce::ComboBox*>(child);
+                    if (button && (button->getButtonText().endsWith(" choose") || button->getButtonText().endsWith(" bars")))
+                    {
+                        words = button->getButtonText();
+                        text = juce::GlyphArrangement::getStringWidthInt(juce::Font(Theme::Fonts::Body), words);
+                        room = button->getWidth() - 6;  // inside its border and highlight
+                    }
+                    else if (combo && combo->getText() == "64 bars")
+                    {
+                        for (auto* part : combo->getChildren())
+                            if (auto* label = dynamic_cast<juce::Label*>(part))
+                            {
+                                words = label->getText();
+                                text = juce::GlyphArrangement::getStringWidthInt(label->getFont(), words);
+                                room = label->getBorderSize().subtractedFrom(label->getLocalBounds()).getWidth();
+                            }
+                    }
+                    auto* toggle = dynamic_cast<juce::ToggleButton*>(child);
+                    if (toggle && (toggle->getButtonText() == "instrumental" || toggle->getButtonText().endsWith(" plan")))
+                    {
+                        // As LookAndFeel_V4::drawToggleButton sizes them.
+                        words = toggle->getButtonText();
+                        const float size = juce::jmin(15.0f, (float) toggle->getHeight() * 0.75f);
+                        text = juce::GlyphArrangement::getStringWidthInt(juce::Font(juce::FontOptions(size)), words);
+                        room = toggle->getWidth() - juce::roundToInt(size * 1.1f) - 12;
+                    }
+                    else if (button && button->getButtonText() == "lyrics")
+                    {
+                        words = "lyrics";
+                        text = juce::GlyphArrangement::getStringWidthInt(juce::Font(Theme::Fonts::Body), words);
+                        room = button->getWidth() - 6;
+                    }
+                    if (words.isNotEmpty())
+                    {
+                        ++found;
+                        std::cout << (ace ? "ace " : "yuey ") << (create ? "create" : "continue") << " '" << words
+                                  << "': text " << text << " of " << room << "\n";
+                        check(text <= room, "the vocal and length rows' words fit in the compact editor");
+                    }
+                    visit(*child);
+                }
+            };
+            visit(ui);
+            check(found == (create ? 6 : 4), "both rows show all their controls");
+            const auto name = juce::String(ace ? "ace" : "yuey") + (create ? "-create" : "-continue");
+            snapshot(editor, root.getChildFile(name + "-top.png"));
+            for (auto* child : ui.getChildren())
+                if (auto* viewport = dynamic_cast<juce::Viewport*>(child))
+                    viewport->setViewPosition(0, 10000);
+            snapshot(editor, root.getChildFile(name + "-bars.png"));
+        }
+}
 int PopupLayoutTest::run(const juce::File& root)
 {
     if (juce::SystemStats::getEnvironmentVariable("GARY4JUCE_STORAGE_TEST_DIRECTORY", {})
@@ -54,6 +133,9 @@ int PopupLayoutTest::run(const juce::File& root)
         editor.stopTimer();
         editor.stopAllBackgroundOperations();
         editor.setVisible(true);
+        check(!editor.yueyMidiButton.isVisible() && !editor.yueyScoreButton.isVisible(),
+              "no score handles over an empty output");
+        barCounts(editor, root);
         juce::AudioBuffer<float> tone(1, 4800);
         tone.clear();
         const auto fixture = root.getChildFile("source.wav");
@@ -167,7 +249,8 @@ int PopupLayoutTest::run(const juce::File& root)
 }
 int main(int argc, char** argv)
 {
-    if (argc != 2) return 2;
+    // An empty folder would match an unset variable, and run this against the user's own data.
+    if (argc != 2 || juce::String(argv[1]).trim().isEmpty()) return 2;
     juce::ScopedJuceInitialiser_GUI gui;
     return PopupLayoutTest::run(juce::File(argv[1]));
 }

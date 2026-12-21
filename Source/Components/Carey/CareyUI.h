@@ -17,73 +17,6 @@
 #include <functional>
 #include <vector>
 
-class AceMusicUI final : public juce::Component
-{
-public:
-    enum class Action { Generate, Continue, Remix };
-    static constexpr double kNaturalLengthCeiling = 120.0;
-
-    AceMusicUI();
-    ~AceMusicUI() override;
-    void resized() override;
-    void setHostBpm(double bpm);
-    void setGenerationAvailable(bool online, bool generating);
-    void setAudioSourceAvailability(bool recording, bool output);
-    void setRenderedScore(const juce::String& abc);
-    juce::String getPrompt() const { return promptText.trim(); }
-    juce::String getLyrics() const { return lyricsText.trim(); }
-    juce::String getLyricsLanguage() const { return lyricsLanguage; }
-    juce::String getKey() const;
-    juce::String getMeter() const { return meter.getText(); }
-    double getBpm() const;
-    int getBars() const { return bars.getSelectedId(); }
-    bool getInstrumental() const { return instrumental.getToggleState(); }
-    bool getModelPlanning() const { return planning.getToggleState(); }
-    Action getAction() const { return action; }
-    bool usesRecording() const { return recordingSource; }
-    bool usesScoreContinuation() const { return scoreContinuation; }
-    bool usesNaturalLength() const;
-    const juce::String& getScore() const { return inputScore; }
-    juce::var saveState() const;
-    void restoreState(const juce::var&);
-    std::function<void()> onGenerate;
-    std::function<void()> onStateChanged;
-
-private:
-    void openPromptPopout();
-    void openLyricsEditor();
-    void openScoreEditor();
-    void rollPrompt();
-    void setPromptText(const juce::String&);
-    void setAction(Action);
-    void updateControls();
-    bool canChooseLength() const;
-    int layoutContent(int width);
-    const bool standalone = juce::JUCEApplicationBase::isStandaloneApp();
-    double hostBpm = 120.0;
-    bool online = false, generating = false;
-    bool recordingSource = true, hasRecording = false, hasOutput = false;
-    bool scoreContinuation = false;
-    bool naturalGenerateLength = false, naturalContinueLength = false;
-    Action action = Action::Generate;
-    juce::Component content;
-    CustomLookAndFeel scrollbarLookAndFeel;
-    juce::Viewport viewport;
-    CustomTextEditor prompt;
-    juce::String promptText, lyricsText, lyricsLanguage, inputScore, renderedScore;
-    juce::Component::SafePointer<CustomTextEditor> popoutPrompt;
-    juce::Component::SafePointer<juce::DialogWindow> promptWindow, lyricsWindow, scoreWindow;
-    CustomComboBox keyRoot, keyMode, meter, bars;
-    BpmControl bpm;
-    juce::Label promptLabel, hostTempo, keyLabel, meterLabel, barsLabel, tempoLabel, sourceLabel;
-    juce::ToggleButton planning { "Let ACE Music plan" }, instrumental { "instrumental" };
-    juce::ToggleButton recordingButton { "recording" }, outputButton { "output" };
-    CustomButton generateTab, remixTab, continueTab, actionButton;
-    CustomButton promptPopoutButton, diceButton, lyricsButton, scoreButton;
-    CustomButton audioContinuationButton, scoreContinuationButton;
-    CustomButton naturalLengthButton, fixedLengthButton;
-};
-
 class CareyUI : public juce::Component
 {
 private:
@@ -145,7 +78,6 @@ public:
     void resized() override;
 
     void setVisibleForTab(bool visible) { setVisible(visible); }
-    juce::Rectangle<int> getTitleBounds() const { return titleBounds; }
 
     void setCurrentSubTab(SubTab tab) { setCurrentSubTabInternal(tab, false); }
     SubTab getCurrentSubTab() const { return currentSubTab; }
@@ -801,6 +733,8 @@ private:
                         const juce::String& label,
                         const juce::String& value);
     int findTrackIndex(const juce::StringArray& optionValues, const juce::String& normalizedTrackName) const;
+    void drawDiceIcon(juce::Graphics& g, juce::Rectangle<float> bounds, bool isHovered, bool isPressed);
+    void drawPopoutIcon(juce::Graphics& g, juce::Rectangle<float> bounds, bool isHovered, bool isPressed);
     void openCaptionPopout(CaptionPopoutTarget target,
                            CustomTextEditor& sourceEditor,
                            const juce::String& placeholderText,
@@ -825,7 +759,6 @@ private:
     SubTab currentSubTab = SubTab::Lego;
     juce::Random random;
 
-    juce::Label careyLabel;
     CustomButton generateSubTabButton;
     CustomButton legoSubTabButton;
     CustomButton completeSubTabButton;  // continue: it extended the audio as "complete" before v5.1
@@ -993,6 +926,4 @@ private:
     juce::Component::SafePointer<juce::TextEditor> activeCaptionPopoutEditor;
     CaptionPopoutTarget activeCaptionPopoutTarget = CaptionPopoutTarget::None;
     std::vector<juce::Component::SafePointer<juce::DialogWindow>> auxiliaryWindows;
-
-    juce::Rectangle<int> titleBounds;
 };

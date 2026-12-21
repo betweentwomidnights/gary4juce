@@ -2,411 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 #include "CareyUI.h"
-#include "../Yuey/YueyUI.h"
+#include "../Base/LyricsLanguages.h"
 #include "../../Utils/ScrollingPanel.h"
-#include "../../Yuey/YueyMidiImport.h"
-
-#include <optional>
-
-namespace
-{
-void drawDiceIcon(juce::Graphics&, juce::Rectangle<float>, bool isHovered, bool isPressed);
-void drawPopoutIcon(juce::Graphics&, juce::Rectangle<float>, bool isHovered, bool isPressed);
-
-constexpr const char* aceMusicPrompts[] = {
-    "Late-night jazz trio with brushed snare, walking upright bass and warm piano voicings. Start the swing groove on the first downbeat.",
-    "Motorik indie rock with clean interlocking guitars, melodic bass and dry live drums. Add a brighter guitar harmony in the second section.",
-    "Dusty boom bap with a syncopated kick, crisp snare and chopped electric piano. Keep the bass in the pocket and leave space in the verse.",
-    "French house groove with filtered funk guitar, rubbery bass and a steady four-on-the-floor kick. Open up the filter for the chorus.",
-    "Dub reggae with a deep melodic bass line, offbeat organ and rimshot. Leave room around the beat for short tape echoes.",
-    "Dream pop with chorus guitar, soft drum machine and hazy analog pads. Bring in a countermelody as the arrangement opens up.",
-    "Broken-beat soul with Rhodes, syncopated live drums and warm electric bass. Let the chords turn over on clear bar lines.",
-    "Minimal synthwave with an arpeggiated bass, gated snare and a clear lead motif. Build a second layer over the same pulse.",
-    "Chamber folk with fingerpicked acoustic guitar, pizzicato cello and hand percussion. Introduce the rhythm immediately and keep a steady pace.",
-    "Cinematic downtempo with felt piano, low strings and a sparse kick. Build from a simple repeated motif to wider chord voicings.",
-    "Afrobeat with interlocking clean guitar, live percussion, melodic bass and short horn answers. Let the groove lead the arrangement.",
-    "Liquid drum and bass with soft electric piano, rounded sub bass and a rolling breakbeat. Keep the drums tight under the changing chords."
-};
-}
-
-AceMusicUI::AceMusicUI()
-{
-    YueyUI::populateKeyMenus(keyRoot, keyMode);
-    for (const auto* item : { "4/4", "3/4", "6/8", "12/8", "5/4", "7/8" })
-        meter.addItem(item, meter.getNumItems() + 1);
-    meter.setSelectedId(1, juce::dontSendNotification);
-    for (const int count : { 2, 4, 8, 16, 32, 64 })
-        bars.addItem(juce::String(count), count);
-    bars.setSelectedId(8, juce::dontSendNotification);
-    keyRoot.onChange = [this] { updateControls(); };
-    planning.setTooltip("Have Flash write an ABC score using your tempo and key. When off, a selected key uses the same chord progressions as YuE.");
-    planning.onClick = [this] { updateControls(); };
-    instrumental.setToggleState(true, juce::dontSendNotification);
-    instrumental.onClick = [this] { updateControls(); };
-    bpm.setRange(40.0, 300.0, 0.01);
-    bpm.setValue(120.0, false);
-    hostTempo.setTooltip("Project tempo. Change it in the DAW.");
-    hostTempo.setJustificationType(juce::Justification::centred);
-    hostBpm = 0.0;
-    setHostBpm(120.0);
-    keyLabel.setText("key / scale", juce::dontSendNotification);
-    meterLabel.setText("meter", juce::dontSendNotification);
-    barsLabel.setText("bars", juce::dontSendNotification);
-    tempoLabel.setText("bpm", juce::dontSendNotification);
-    promptLabel.setText("prompt", juce::dontSendNotification);
-    promptLabel.setFont(juce::FontOptions(12.0f));
-    prompt.setMultiLine(false);
-    prompt.setReturnKeyStartsNewLine(false);
-    prompt.setScrollbarsShown(false);
-    prompt.setTextToShowWhenEmpty("describe the music...", Theme::Colors::TextSecondary);
-    prompt.onTextChange = [this] { setPromptText(prompt.getText()); };
-    promptPopoutButton.setButtonStyle(CustomButton::ButtonStyle::Terry);
-    promptPopoutButton.setTitle("Open full prompt editor");
-    promptPopoutButton.setTooltip("open full prompt editor");
-    promptPopoutButton.onClick = [this] { openPromptPopout(); };
-    promptPopoutButton.onPaint = [this](juce::Graphics& g, juce::Rectangle<int> bounds)
-    {
-        drawPopoutIcon(g, bounds.toFloat().reduced(2.0f), promptPopoutButton.isMouseOver(), promptPopoutButton.isDown());
-    };
-    diceButton.setButtonStyle(CustomButton::ButtonStyle::Terry);
-    diceButton.setTitle("Roll an ACE Music prompt");
-    diceButton.setTooltip("roll an ACE Music prompt");
-    diceButton.onClick = [this] { rollPrompt(); };
-    diceButton.onPaint = [this](juce::Graphics& g, juce::Rectangle<int> bounds)
-    {
-        drawDiceIcon(g, bounds.toFloat().reduced(2.0f), diceButton.isMouseOver(), diceButton.isDown());
-    };
-    lyricsButton.setButtonStyle(CustomButton::ButtonStyle::Terry);
-    lyricsButton.setTooltip("edit lyrics and language. turn off instrumental to use them.");
-    lyricsButton.onClick = [this] { openLyricsEditor(); };
-    const auto setupTab = [this](CustomButton& button, const juce::String& label, Action selected)
-    {
-        button.setButtonText(label);
-        button.onClick = [this, selected] { setAction(selected); };
-        addAndMakeVisible(button);
-    };
-    setupTab(generateTab, "generate", Action::Generate);
-    setupTab(remixTab, "remix", Action::Remix);
-    setupTab(continueTab, "continue", Action::Continue);
-    actionButton.setButtonStyle(CustomButton::ButtonStyle::Standard);
-    actionButton.onClick = [this] { if (onGenerate) onGenerate(); };
-    addAndMakeVisible(actionButton);
-
-    sourceLabel.setText("source", juce::dontSendNotification);
-    for (auto* button : { &recordingButton, &outputButton })
-    {
-        button->setRadioGroupId(4110);
-        button->setColour(juce::ToggleButton::tickColourId, Theme::Colors::Terry);
-        button->onClick = [this, button]
-        {
-            recordingSource = button == &recordingButton;
-            updateControls();
-            if (onStateChanged) onStateChanged();
-        };
-    }
-    audioContinuationButton.setButtonText("from audio");
-    audioContinuationButton.setTooltip("keep the source waveform and append new audio");
-    scoreContinuationButton.setButtonText("from score");
-    scoreContinuationButton.setTooltip("transcribe the source with SheetSage2, extend its score, and render a new performance");
-    for (auto* button : { &audioContinuationButton, &scoreContinuationButton })
-        button->onClick = [this, button]
-        {
-            scoreContinuation = button == &scoreContinuationButton;
-            updateControls();
-            if (onStateChanged) onStateChanged();
-        };
-    naturalLengthButton.setButtonText("let ACE Music choose");
-    naturalLengthButton.setTooltip("let the model end the render up to the server's natural length limit, including any source audio. The default is 2:00.");
-    fixedLengthButton.setButtonText("fixed bars");
-    fixedLengthButton.setTooltip("use the selected bar count for the duration");
-    for (auto* button : { &naturalLengthButton, &fixedLengthButton })
-        button->onClick = [this, button]
-        {
-            auto& natural = action == Action::Continue ? naturalContinueLength : naturalGenerateLength;
-            natural = button == &naturalLengthButton;
-            updateControls();
-            if (onStateChanged) onStateChanged();
-        };
-    scoreButton.setButtonStyle(CustomButton::ButtonStyle::Terry);
-    scoreButton.setTooltip("edit an ABC score or import a melody or chord MIDI clip");
-    scoreButton.onClick = [this] { openScoreEditor(); };
-
-    viewport.setViewedComponent(&content, false);
-    viewport.setScrollBarsShown(true, false);
-    scrollbarLookAndFeel.setScrollbarAccentColour(Theme::Colors::Terry);
-    viewport.getVerticalScrollBar().setLookAndFeel(&scrollbarLookAndFeel);
-    addAndMakeVisible(viewport);
-    for (auto* child : { static_cast<juce::Component*>(&prompt), static_cast<juce::Component*>(&promptLabel),
-                        static_cast<juce::Component*>(&promptPopoutButton), static_cast<juce::Component*>(&diceButton),
-                        static_cast<juce::Component*>(&lyricsButton), static_cast<juce::Component*>(&planning),
-                        static_cast<juce::Component*>(&instrumental), static_cast<juce::Component*>(&sourceLabel),
-                        static_cast<juce::Component*>(&recordingButton), static_cast<juce::Component*>(&outputButton),
-                        static_cast<juce::Component*>(&audioContinuationButton), static_cast<juce::Component*>(&scoreContinuationButton),
-                        static_cast<juce::Component*>(&naturalLengthButton), static_cast<juce::Component*>(&fixedLengthButton),
-                        static_cast<juce::Component*>(&scoreButton) })
-        content.addAndMakeVisible(*child);
-    for (auto* child : { static_cast<juce::Component*>(&keyRoot), static_cast<juce::Component*>(&keyMode),
-                        static_cast<juce::Component*>(&meter), static_cast<juce::Component*>(&bars),
-                        static_cast<juce::Component*>(&bpm), static_cast<juce::Component*>(&hostTempo),
-                        static_cast<juce::Component*>(&keyLabel), static_cast<juce::Component*>(&meterLabel),
-                        static_cast<juce::Component*>(&barsLabel), static_cast<juce::Component*>(&tempoLabel) })
-        addAndMakeVisible(*child);
-    updateControls();
-}
-
-AceMusicUI::~AceMusicUI()
-{
-    if (promptWindow != nullptr) promptWindow->exitModalState(0);
-    if (lyricsWindow != nullptr) lyricsWindow->exitModalState(0);
-    if (scoreWindow != nullptr) scoreWindow->exitModalState(0);
-    viewport.getVerticalScrollBar().setLookAndFeel(nullptr);
-    viewport.setViewedComponent(nullptr);
-}
-
-void AceMusicUI::resized()
-{
-    auto chrome = getLocalBounds().reduced(8, 4);
-    auto tabs = chrome.removeFromTop(28);
-    const int tabWidth = tabs.getWidth() / 3;
-    generateTab.setBounds(tabs.removeFromLeft(tabWidth).reduced(2));
-    remixTab.setBounds(tabs.removeFromLeft(tabWidth).reduced(2));
-    continueTab.setBounds(tabs.reduced(2));
-    chrome.removeFromTop(5);
-
-    const bool fixedLength = !usesNaturalLength();
-    if (action == Action::Generate || (action == Action::Continue && fixedLength))
-    {
-        auto labels = chrome.removeFromTop(16);
-        auto options = chrome.removeFromTop(30);
-        const int column = options.getWidth() / ((action == Action::Generate ? 4 : 2) + (fixedLength ? 1 : 0));
-        tempoLabel.setBounds(labels.removeFromLeft(column));
-        const auto tempo = options.removeFromLeft(column).reduced(2);
-        bpm.setBounds(tempo);
-        hostTempo.setBounds(tempo);
-        if (action == Action::Generate)
-        {
-            keyLabel.setBounds(labels.removeFromLeft(2 * column));
-            keyRoot.setBounds(options.removeFromLeft(column).reduced(2));
-            keyMode.setBounds(options.removeFromLeft(column).reduced(2));
-        }
-        meterLabel.setBounds(fixedLength ? labels.removeFromLeft(column) : labels);
-        meter.setBounds((fixedLength ? options.removeFromLeft(column) : options).reduced(2));
-        if (fixedLength)
-        {
-            barsLabel.setBounds(labels);
-            bars.setBounds(options.reduced(2));
-        }
-    }
-
-    auto footer = chrome.removeFromBottom(ScrollingPanel::kFooterHeight);
-    actionButton.setBounds(footer.withSizeKeepingCentre(footer.getWidth(), ScrollingPanel::kFooterButtonHeight).reduced(2, 0));
-    viewport.setBounds(chrome);
-    ScrollingPanel::fitContent(viewport, content, [this](int width) { return layoutContent(width); });
-}
-
-int AceMusicUI::layoutContent(int width)
-{
-    auto area = juce::Rectangle<int>(0, 0, width, 240).reduced(2, 0);
-    promptLabel.setBounds(area.removeFromTop(18));
-    auto row = area.removeFromTop(28);
-    promptPopoutButton.setBounds(row.removeFromLeft(22).withSizeKeepingCentre(22, 22));
-    row.removeFromLeft(4);
-    diceButton.setBounds(row.removeFromRight(22).withSizeKeepingCentre(22, 22));
-    row.removeFromRight(4);
-    prompt.setBounds(row.reduced(0, 1));
-    area.removeFromTop(4);
-    auto toggles = area.removeFromTop(28);
-    lyricsButton.setBounds(toggles.removeFromLeft(64).reduced(2));
-    instrumental.setBounds(toggles.removeFromLeft(116));
-    if (action == Action::Generate)
-        planning.setBounds(toggles.removeFromLeft(168));
-    if (canChooseLength())
-    {
-        auto length = area.removeFromTop(30);
-        naturalLengthButton.setBounds(length.removeFromLeft(150).reduced(2));
-        fixedLengthButton.setBounds(length.removeFromLeft(100).reduced(2));
-    }
-    if (action != Action::Generate)
-    {
-        sourceLabel.setBounds(area.removeFromTop(16));
-        auto sources = area.removeFromTop(28);
-        recordingButton.setBounds(sources.removeFromLeft(104));
-        outputButton.setBounds(sources.removeFromLeft(100));
-    }
-    if (action == Action::Continue)
-    {
-        auto methods = area.removeFromTop(30);
-        audioContinuationButton.setBounds(methods.removeFromLeft(108).reduced(2));
-        scoreContinuationButton.setBounds(methods.removeFromLeft(108).reduced(2));
-    }
-    if (scoreButton.isVisible())
-        scoreButton.setBounds(area.removeFromTop(28).removeFromLeft(180).reduced(2));
-    return area.getY() + 4;
-}
-
-void AceMusicUI::setHostBpm(double value)
-{
-    if (!(value > 0.0) || juce::approximatelyEqual(hostBpm, value))
-        return;
-    hostBpm = value;
-    const int decimals = juce::approximatelyEqual(value, std::round(value)) ? 0 : 2;
-    hostTempo.setText(juce::String(value, decimals), juce::dontSendNotification);
-}
-
-void AceMusicUI::setGenerationAvailable(bool available, bool running)
-{
-    if (online == available && generating == running)
-        return;
-    online = available;
-    generating = running;
-    updateControls();
-}
-
-void AceMusicUI::setAudioSourceAvailability(bool recording, bool output)
-{
-    if (hasRecording == recording && hasOutput == output)
-        return;
-    hasRecording = recording;
-    hasOutput = output;
-    updateControls();
-}
-
-void AceMusicUI::setRenderedScore(const juce::String& abc)
-{
-    if (abc.trim().isEmpty())
-        return;
-    renderedScore = abc;
-    updateControls();
-    if (onStateChanged) onStateChanged();
-}
-
-void AceMusicUI::setAction(Action next)
-{
-    action = next;
-    viewport.setViewPosition(0, 0);
-    updateControls();
-    if (onStateChanged) onStateChanged();
-}
-
-bool AceMusicUI::canChooseLength() const
-{
-    return action == Action::Continue
-        || (action == Action::Generate && inputScore.isEmpty() && (getModelPlanning() || getKey() == "none"));
-}
-
-bool AceMusicUI::usesNaturalLength() const
-{
-    return canChooseLength() && (action == Action::Continue ? naturalContinueLength : naturalGenerateLength);
-}
-
-void AceMusicUI::updateControls()
-{
-    const bool creating = action == Action::Generate;
-    const bool continuing = action == Action::Continue;
-    const bool hasScore = creating && inputScore.isNotEmpty();
-    const bool naturalLength = usesNaturalLength();
-    const bool showTiming = creating || (continuing && !naturalLength);
-    const auto selected = CustomButton::ButtonStyle::Standard;
-    const auto unselected = CustomButton::ButtonStyle::Inactive;
-    generateTab.setButtonStyle(creating ? selected : unselected);
-    remixTab.setButtonStyle(action == Action::Remix ? selected : unselected);
-    continueTab.setButtonStyle(continuing ? selected : unselected);
-    for (auto* control : { static_cast<juce::Component*>(&keyRoot), static_cast<juce::Component*>(&keyMode),
-                          static_cast<juce::Component*>(&keyLabel), static_cast<juce::Component*>(&planning) })
-        control->setVisible(creating);
-    for (auto* control : { static_cast<juce::Component*>(&tempoLabel), static_cast<juce::Component*>(&meter),
-                          static_cast<juce::Component*>(&meterLabel) })
-        control->setVisible(showTiming);
-    bars.setVisible(showTiming && !naturalLength);
-    barsLabel.setVisible(showTiming && !naturalLength);
-    for (auto* control : { static_cast<juce::Component*>(&sourceLabel), static_cast<juce::Component*>(&recordingButton),
-                          static_cast<juce::Component*>(&outputButton) })
-        control->setVisible(!creating);
-    bpm.setVisible(showTiming && standalone);
-    hostTempo.setVisible(showTiming && !standalone);
-    barsLabel.setText(continuing ? "bars to add" : "bars", juce::dontSendNotification);
-    keyRoot.setEnabled(!hasScore);
-    keyMode.setEnabled(!hasScore && keyRoot.getSelectedId() != 1);
-    meter.setEnabled(!hasScore);
-    bars.setEnabled(!hasScore);
-    bpm.setEnabled(!hasScore);
-    planning.setEnabled(!hasScore);
-    lyricsButton.setButtonText(getLyrics().isEmpty() ? "lyrics" : "lyrics*");
-    recordingButton.setToggleState(recordingSource, juce::dontSendNotification);
-    outputButton.setToggleState(!recordingSource, juce::dontSendNotification);
-    recordingButton.setEnabled(hasRecording);
-    outputButton.setEnabled(hasOutput);
-    audioContinuationButton.setVisible(continuing);
-    scoreContinuationButton.setVisible(continuing);
-    audioContinuationButton.setButtonStyle(scoreContinuation ? unselected : selected);
-    scoreContinuationButton.setButtonStyle(scoreContinuation ? selected : unselected);
-    naturalLengthButton.setVisible(canChooseLength());
-    fixedLengthButton.setVisible(canChooseLength());
-    naturalLengthButton.setButtonStyle(naturalLength ? CustomButton::ButtonStyle::Terry : unselected);
-    fixedLengthButton.setButtonStyle(naturalLength ? unselected : CustomButton::ButtonStyle::Terry);
-    bars.setTooltip(continuing ? "length to add at the selected BPM and meter" : juce::String());
-    scoreButton.setVisible(creating || ((!continuing || scoreContinuation) && renderedScore.isNotEmpty()));
-    scoreButton.setButtonText(creating ? (hasScore ? "edit active score" : "score / import MIDI") : "edit last score");
-    const bool sourceReady = creating || (recordingSource ? hasRecording : hasOutput);
-    actionButton.setEnabled(online && !generating && sourceReady && getPrompt().isNotEmpty());
-    actionButton.setButtonText(creating ? (hasScore ? "render score" : "generate") : continuing ? "continue" : "score remix");
-    actionButton.setTooltip(!online ? "Start ACE Music in gary4local using the local backend."
-        : !sourceReady ? (recordingSource ? "record or import audio first" : "generate or load output audio first")
-        : continuing ? (scoreContinuation ? scoreContinuationButton.getTooltip() : audioContinuationButton.getTooltip())
-        : creating ? juce::String() : "transcribe the source and perform its score in the prompted style");
-    resized();
-}
-
-juce::String AceMusicUI::getKey() const { return YueyUI::selectedKey(keyRoot, keyMode); }
-
-double AceMusicUI::getBpm() const { return standalone ? bpm.getValue() : hostBpm; }
-
-juce::var AceMusicUI::saveState() const
-{
-    auto state = std::make_unique<juce::DynamicObject>();
-    state->setProperty("prompt", getPrompt());
-    state->setProperty("lyrics", getLyrics());
-    state->setProperty("language", lyricsLanguage);
-    state->setProperty("key", getKey());
-    state->setProperty("bpm", bpm.getValue());
-    state->setProperty("meter", meter.getSelectedId());
-    state->setProperty("bars", getBars());
-    state->setProperty("plan", getModelPlanning());
-    state->setProperty("instrumental", getInstrumental());
-    state->setProperty("audioSource", recordingSource ? 1 : 2);
-    state->setProperty("scoreContinuation", scoreContinuation);
-    state->setProperty("naturalGenerateLength", naturalGenerateLength);
-    state->setProperty("naturalContinueLength", naturalContinueLength);
-    state->setProperty("action", static_cast<int>(action));
-    state->setProperty("inputScore", inputScore);
-    state->setProperty("renderedScore", renderedScore);
-    return state.release();
-}
-
-void AceMusicUI::restoreState(const juce::var& value)
-{
-    const auto* state = value.getDynamicObject();
-    if (state == nullptr)
-        return;
-    lyricsText = state->getProperty("lyrics").toString();
-    lyricsLanguage = state->getProperty("language").toString();
-    YueyUI::selectKey(keyRoot, keyMode, state->getProperty("key").toString());
-    bpm.setValue(static_cast<double>(state->getProperty("bpm")), false);
-    meter.setSelectedId(static_cast<int>(state->getProperty("meter")), juce::dontSendNotification);
-    bars.setSelectedId(static_cast<int>(state->getProperty("bars")), juce::dontSendNotification);
-    planning.setToggleState(static_cast<bool>(state->getProperty("plan")), juce::dontSendNotification);
-    instrumental.setToggleState(static_cast<bool>(state->getProperty("instrumental")), juce::dontSendNotification);
-    recordingSource = static_cast<int>(state->getProperty("audioSource")) != 2;
-    scoreContinuation = static_cast<bool>(state->getProperty("scoreContinuation"));
-    naturalGenerateLength = static_cast<bool>(state->getProperty("naturalGenerateLength"));
-    naturalContinueLength = static_cast<bool>(state->getProperty("naturalContinueLength"));
-    inputScore = state->getProperty("inputScore").toString();
-    renderedScore = state->getProperty("renderedScore").toString();
-    const int savedAction = static_cast<int>(state->getProperty("action"));
-    action = savedAction == static_cast<int>(Action::Continue) ? Action::Continue
-        : savedAction == static_cast<int>(Action::Remix) ? Action::Remix : Action::Generate;
-    setPromptText(state->getProperty("prompt").toString());
-}
 
 namespace
 {
@@ -415,8 +12,7 @@ class CareyLyricsDialogContent : public juce::Component
 public:
     explicit CareyLyricsDialogContent(const juce::String& initialText,
                                       const juce::String& initialLanguage,
-                                      std::function<void(const juce::String&, const juce::String&)> onSaveCallback,
-                                      bool allowAutomatic = false)
+                                      std::function<void(const juce::String&, const juce::String&)> onSaveCallback)
         : onSave(std::move(onSaveCallback))
     {
         titleLabel.setText("lyrics (optional)", juce::dontSendNotification);
@@ -444,17 +40,7 @@ public:
         languageLabel.setJustificationType(juce::Justification::centredLeft);
         addAndMakeVisible(languageLabel);
 
-        if (allowAutomatic)
-        {
-            languageCodes.add(juce::String());
-            languageComboBox.addItem("Auto", 1);
-        }
-        initializeLanguageOptions();
-        const int langIdx = languageCodes.indexOf(initialLanguage);
-        if (langIdx >= 0)
-            languageComboBox.setSelectedId(langIdx + 1, juce::dontSendNotification);
-        else
-            languageComboBox.setSelectedId(1, juce::dontSendNotification);
+        lyrics_languages::fill(languageComboBox, initialLanguage);
         addAndMakeVisible(languageComboBox);
 
         cancelButton.setButtonText("cancel");
@@ -467,12 +53,7 @@ public:
         saveButton.onClick = [this]()
         {
             if (onSave)
-            {
-                const int selectedIdx = languageComboBox.getSelectedId() - 1;
-                const juce::String langCode = (selectedIdx >= 0 && selectedIdx < languageCodes.size())
-                    ? languageCodes[selectedIdx] : "en";
-                onSave(lyricsEditor.getText(), langCode);
-            }
+                onSave(lyricsEditor.getText(), lyrics_languages::selectedCode(languageComboBox));
             closeDialog();
         };
         addAndMakeVisible(saveButton);
@@ -509,39 +90,12 @@ private:
             dialog->exitModalState(0);
     }
 
-    void initializeLanguageOptions()
-    {
-        struct LangEntry { const char* code; const char* name; };
-        const LangEntry languages[] = {
-            { "en", "English" }, { "ar", "Arabic" }, { "az", "Azerbaijani" }, { "bn", "Bengali" },
-            { "bg", "Bulgarian" }, { "yue", "Cantonese" }, { "ca", "Catalan" }, { "zh", "Chinese" },
-            { "hr", "Croatian" }, { "cs", "Czech" }, { "da", "Danish" }, { "nl", "Dutch" },
-            { "fi", "Finnish" }, { "fr", "French" }, { "de", "German" }, { "el", "Greek" },
-            { "ht", "Haitian Creole" }, { "he", "Hebrew" }, { "hi", "Hindi" }, { "hu", "Hungarian" },
-            { "is", "Icelandic" }, { "id", "Indonesian" }, { "it", "Italian" }, { "ja", "Japanese" },
-            { "ko", "Korean" }, { "la", "Latin" }, { "lt", "Lithuanian" }, { "ms", "Malay" },
-            { "ne", "Nepali" }, { "no", "Norwegian" }, { "fa", "Persian" }, { "pl", "Polish" },
-            { "pt", "Portuguese" }, { "pa", "Punjabi" }, { "ro", "Romanian" }, { "ru", "Russian" },
-            { "sa", "Sanskrit" }, { "sr", "Serbian" }, { "sk", "Slovak" }, { "es", "Spanish" },
-            { "sw", "Swahili" }, { "sv", "Swedish" }, { "tl", "Tagalog" }, { "ta", "Tamil" },
-            { "te", "Telugu" }, { "th", "Thai" }, { "tr", "Turkish" }, { "uk", "Ukrainian" },
-            { "ur", "Urdu" }, { "vi", "Vietnamese" },
-        };
-
-        for (int i = 0; i < (int) (sizeof(languages) / sizeof(languages[0])); ++i)
-        {
-            languageCodes.add(languages[i].code);
-            languageComboBox.addItem(languages[i].name, languageCodes.size());
-        }
-    }
-
     std::function<void(const juce::String&, const juce::String&)> onSave;
     juce::Label titleLabel;
     juce::Label hintLabel;
     CustomTextEditor lyricsEditor;
     juce::Label languageLabel;
     CustomComboBox languageComboBox;
-    juce::StringArray languageCodes;
     CustomButton cancelButton;
     CustomButton saveButton;
 };
@@ -553,20 +107,18 @@ public:
                               const juce::String& placeholderText,
                               std::function<void(const juce::String&)> onTextChangedCallback,
                               std::function<void()> onDiceRequestedCallback,
-                              std::function<void(juce::Graphics&, juce::Rectangle<int>, bool, bool)> drawDiceCallback,
-                              const juce::String& heading = "caption",
-                              const juce::String& hint = "full carey caption")
+                              std::function<void(juce::Graphics&, juce::Rectangle<int>, bool, bool)> drawDiceCallback)
         : onTextChanged(std::move(onTextChangedCallback)),
           onDiceRequested(std::move(onDiceRequestedCallback)),
           drawDice(std::move(drawDiceCallback))
     {
-        captionLabel.setText(heading, juce::dontSendNotification);
+        captionLabel.setText("caption", juce::dontSendNotification);
         captionLabel.setFont(juce::FontOptions(13.0f, juce::Font::bold));
         captionLabel.setColour(juce::Label::textColourId, juce::Colours::white);
         captionLabel.setJustificationType(juce::Justification::centredLeft);
         addAndMakeVisible(captionLabel);
 
-        hintLabel.setText(hint, juce::dontSendNotification);
+        hintLabel.setText("full carey caption", juce::dontSendNotification);
         hintLabel.setFont(juce::FontOptions(11.0f));
         hintLabel.setColour(juce::Label::textColourId, juce::Colour(0xffaaaaaa));
         hintLabel.setJustificationType(juce::Justification::centredLeft);
@@ -625,255 +177,10 @@ private:
     CustomTextEditor editor;
     CustomButton diceButton;
 };
-
-juce::DialogWindow* openCareyTextWindow(juce::Component& anchor, juce::Component* content,
-                                       const juce::String& title, juce::Point<int> size)
-{
-    juce::DialogWindow::LaunchOptions options;
-    options.content.setOwned(content);
-    content->setSize(size.x, size.y);
-    options.dialogTitle = title;
-    options.dialogBackgroundColour = juce::Colour(0xff1e1e1e);
-    options.escapeKeyTriggersCloseButton = true;
-    options.useNativeTitleBar = true;
-    options.resizable = true;
-    options.useBottomRightCornerResizer = true;
-    options.componentToCentreAround = &anchor;
-    return options.launchAsync();
-}
-
-class AceMusicScoreDialog final : public juce::Component
-{
-public:
-    AceMusicScoreDialog(juce::String initial, juce::String original, int bpm, const juce::String& meter,
-                        std::function<void(const juce::String&)> applyScore)
-        : originalAbc(std::move(original)), tempo(bpm), onApply(std::move(applyScore))
-    {
-        const auto parts = juce::StringArray::fromTokens(meter, "/", "");
-        if (parts.size() == 2)
-        {
-            numerator = parts[0].getIntValue();
-            denominator = parts[1].getIntValue();
-        }
-        status.setText("Paste ABC or import MIDI. The score sets the render's tempo, meter, and length.",
-                       juce::dontSendNotification);
-        addAndMakeVisible(status);
-        abc.setMultiLine(true, false);
-        abc.setReturnKeyStartsNewLine(true);
-        abc.setFont(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain));
-        abc.setText(initial, false);
-        addAndMakeVisible(abc);
-
-        const auto button = [this](CustomButton& control, const juce::String& label, std::function<void()> click)
-        {
-            control.setButtonText(label);
-            control.onClick = std::move(click);
-            addAndMakeVisible(control);
-        };
-        button(importMelody, "import melody", [this] { chooseMidi(true); });
-        button(importChords, "import chords", [this] { chooseMidi(false); });
-        importMelody.setTooltip("use the MIDI notes as the score melody (replaces the ABC text)");
-        importChords.setTooltip("use root-position major or minor triads as the chord lane (replaces the ABC text)");
-        button(copy, "copy ABC", [this] { juce::SystemClipboard::copyTextToClipboard(abc.getText()); });
-        button(reset, "original", [this] { abc.setText(originalAbc); });
-        reset.setEnabled(originalAbc.isNotEmpty());
-        button(clear, "clear active score", [this] { apply({}); });
-        button(use, "use score", [this] { apply(abc.getText().trim()); });
-        use.setButtonStyle(CustomButton::ButtonStyle::Standard);
-        abc.onTextChange = [this] { use.setEnabled(abc.getText().trim().isNotEmpty()); };
-        use.setEnabled(abc.getText().trim().isNotEmpty());
-    }
-
-    void resized() override
-    {
-        auto area = getLocalBounds().reduced(12);
-        auto top = area.removeFromTop(34);
-        for (auto* button : { &importMelody, &importChords, &copy, &reset })
-            button->setBounds(top.removeFromLeft(112).reduced(2));
-        status.setBounds(area.removeFromTop(26));
-        auto footer = area.removeFromBottom(36);
-        use.setBounds(footer.removeFromRight(112).reduced(2));
-        clear.setBounds(footer.removeFromLeft(145).reduced(2));
-        abc.setBounds(area.reduced(2));
-    }
-
-private:
-    void apply(const juce::String& score)
-    {
-        if (score.getNumBytesAsUTF8() > 128 * 1024)
-        {
-            status.setText("The ABC score exceeds 128 KB.", juce::dontSendNotification);
-            return;
-        }
-        onApply(score);
-        if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
-            dialog->exitModalState(0);
-    }
-
-    void chooseMidi(bool asMelody)
-    {
-        if (chooser != nullptr)
-            return;
-        chooser = std::make_unique<juce::FileChooser>(asMelody ? "Import a melody clip" : "Import a chord clip",
-                                                       juce::File(), "*.mid;*.midi;*.alc");
-        juce::Component::SafePointer<AceMusicScoreDialog> safe(this);
-        chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-            [safe, asMelody](const juce::FileChooser& selected)
-            {
-                if (safe == nullptr)
-                    return;
-                const auto file = selected.getResult();
-                if (file != juce::File())
-                    safe->importMidi(file, asMelody);
-                safe->chooser.reset();
-            });
-    }
-
-    void importMidi(const juce::File& file, bool asMelody)
-    {
-        auto result = yueymidi::readInputFile(file);
-        if (!result.ok)
-        {
-            status.setText(result.error, juce::dontSendNotification);
-            return;
-        }
-        const auto* melodyClip = asMelody ? &result.clip : melody ? &*melody : nullptr;
-        const auto* chordClip = asMelody ? (chords ? &*chords : nullptr) : &result.clip;
-        auto score = yueymidi::buildScore(melodyClip, chordClip, tempo, numerator, denominator);
-        if (!score.ok)
-        {
-            status.setText(juce::String(score.error), juce::dontSendNotification);
-            return;
-        }
-        (asMelody ? melody : chords) = std::move(result.clip);
-        abc.setText(juce::String(score.abc));
-        use.setEnabled(true);
-        status.setText(yueymidi::summaryText(score, tempo), juce::dontSendNotification);
-    }
-
-    const juce::String originalAbc;
-    const int tempo;
-    int numerator = 4, denominator = 4;
-    std::function<void(const juce::String&)> onApply;
-    std::optional<yueymidi::Clip> melody, chords;
-    std::unique_ptr<juce::FileChooser> chooser;
-    CustomTextEditor abc;
-    juce::Label status;
-    CustomButton importMelody, importChords, copy, reset, clear, use;
-};
-}
-
-void AceMusicUI::setPromptText(const juce::String& text)
-{
-    promptText = text;
-    const auto preview = text.replaceCharacters("\r\n", "  ");
-    if (prompt.getText() != preview)
-    {
-        prompt.setText(preview, false);
-        prompt.setCaretPosition(0);
-    }
-    if (popoutPrompt != nullptr && popoutPrompt->getText() != text)
-        popoutPrompt->setText(text, false);
-    updateControls();
-}
-
-void AceMusicUI::rollPrompt()
-{
-    const int count = static_cast<int>(std::size(aceMusicPrompts));
-    auto& random = juce::Random::getSystemRandom();
-    int pick = random.nextInt(count);
-    if (getPrompt() == aceMusicPrompts[pick])
-        pick = (pick + 1 + random.nextInt(count - 1)) % count;
-    setPromptText(aceMusicPrompts[pick]);
-}
-
-void AceMusicUI::openPromptPopout()
-{
-    if (promptWindow != nullptr)
-    {
-        promptWindow->toFront(true);
-        return;
-    }
-
-    juce::Component::SafePointer<AceMusicUI> safeThis(this);
-    auto* content = new CareyCaptionPopoutContent(
-        promptText, "describe the music...",
-        [safeThis](const juce::String& text)
-        {
-            if (safeThis != nullptr)
-                safeThis->setPromptText(text);
-        },
-        [safeThis]
-        {
-            if (safeThis != nullptr)
-                safeThis->rollPrompt();
-        },
-        [](juce::Graphics& g, juce::Rectangle<int> bounds, bool hovered, bool pressed)
-        {
-            drawDiceIcon(g, bounds.toFloat().reduced(2.0f), hovered, pressed);
-        },
-        "prompt", "describe the instrumentation, groove, and arrangement");
-
-    popoutPrompt = &content->getEditor();
-    promptWindow = openCareyTextWindow(*this, content, "ACE Music prompt", { 520, 230 });
-    if (promptWindow != nullptr)
-        promptWindow->setResizeLimits(360, 180, 900, 520);
-}
-
-void AceMusicUI::openLyricsEditor()
-{
-    if (lyricsWindow != nullptr)
-    {
-        lyricsWindow->toFront(true);
-        return;
-    }
-
-    juce::Component::SafePointer<AceMusicUI> safeThis(this);
-    auto* content = new CareyLyricsDialogContent(lyricsText, lyricsLanguage,
-        [safeThis](const juce::String& text, const juce::String& language)
-        {
-            if (safeThis == nullptr)
-                return;
-            safeThis->lyricsText = text;
-            safeThis->lyricsLanguage = language;
-            safeThis->updateControls();
-        }, true);
-
-    lyricsWindow = openCareyTextWindow(*this, content, "ACE Music lyrics", { 560, 360 });
-    if (lyricsWindow != nullptr)
-        lyricsWindow->setResizeLimits(420, 260, 1000, 900);
-}
-
-void AceMusicUI::openScoreEditor()
-{
-    if (scoreWindow != nullptr)
-    {
-        scoreWindow->toFront(true);
-        return;
-    }
-    const auto initial = action == Action::Generate && inputScore.isNotEmpty() ? inputScore : renderedScore;
-    juce::Component::SafePointer<AceMusicUI> safe(this);
-    auto* dialog = new AceMusicScoreDialog(initial, renderedScore, juce::roundToInt(getBpm()), getMeter(),
-        [safe](const juce::String& score)
-        {
-            if (safe == nullptr)
-                return;
-            safe->inputScore = score;
-            safe->setAction(Action::Generate);
-        });
-    scoreWindow = openCareyTextWindow(*this, dialog, "ACE Music score", { 760, 520 });
-    if (scoreWindow != nullptr)
-        scoreWindow->setResizeLimits(530, 320, 1400, 1100);
 }
 
 CareyUI::CareyUI()
 {
-    careyLabel.setText("carey (ace-step lego)", juce::dontSendNotification);
-    careyLabel.setFont(juce::FontOptions(16.0f, juce::Font::bold));
-    careyLabel.setColour(juce::Label::textColourId, juce::Colours::white);
-    careyLabel.setJustificationType(juce::Justification::centred);
-    addAndMakeVisible(careyLabel);
-
     auto prepareSubTabButton = [this](CustomButton& button, const juce::String& text, SubTab tab)
     {
         button.setButtonText(text);
@@ -2239,10 +1546,6 @@ void CareyUI::resized()
     constexpr int margin = 12;
     auto area = getLocalBounds().reduced(margin);
 
-    titleBounds = area.removeFromTop(30);
-    careyLabel.setBounds(titleBounds);
-
-    area.removeFromTop(6);
     auto subTabRow = area.removeFromTop(30);
     // Each tab gets its label's width plus an equal share of the rest, so a
     // label with a warning sign is not cut short to keep the tabs equal.
@@ -3238,9 +2541,7 @@ int CareyUI::findTrackIndex(const juce::StringArray& optionValues, const juce::S
     return -1;
 }
 
-namespace
-{
-void drawDiceIcon(juce::Graphics& g, juce::Rectangle<float> bounds, bool isHovered, bool isPressed)
+void CareyUI::drawDiceIcon(juce::Graphics& g, juce::Rectangle<float> bounds, bool isHovered, bool isPressed)
 {
     juce::Colour bgColour = Theme::Colors::Terry.withAlpha(0.9f);
     if (isPressed)
@@ -3269,7 +2570,7 @@ void drawDiceIcon(juce::Graphics& g, juce::Rectangle<float> bounds, bool isHover
     drawPip(cx + offset, cy + offset);
 }
 
-void drawPopoutIcon(juce::Graphics& g, juce::Rectangle<float> bounds, bool isHovered, bool isPressed)
+void CareyUI::drawPopoutIcon(juce::Graphics& g, juce::Rectangle<float> bounds, bool isHovered, bool isPressed)
 {
     juce::Colour bgColour = Theme::Colors::Terry.withAlpha(0.9f);
     if (isPressed)
@@ -3295,7 +2596,6 @@ void drawPopoutIcon(juce::Graphics& g, juce::Rectangle<float> bounds, bool isHov
     arrow.startNewSubPath(end);
     arrow.lineTo(end.translated(0.0f, inner.getHeight() * 0.34f));
     g.strokePath(arrow, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-}
 }
 
 void CareyUI::openCaptionPopout(CaptionPopoutTarget target,
@@ -3333,9 +2633,10 @@ void CareyUI::openCaptionPopout(CaptionPopoutTarget target,
             if (safeThis != nullptr && diceCallback)
                 diceCallback();
         },
-        [](juce::Graphics& g, juce::Rectangle<int> bounds, bool isHovered, bool isPressed)
+        [safeThis](juce::Graphics& g, juce::Rectangle<int> bounds, bool isHovered, bool isPressed)
         {
-            drawDiceIcon(g, bounds.toFloat().reduced(2.0f), isHovered, isPressed);
+            if (safeThis != nullptr)
+                safeThis->drawDiceIcon(g, bounds.toFloat().reduced(2.0f), isHovered, isPressed);
         });
 
     activeCaptionPopoutEditor = &dialogContent->getEditor();

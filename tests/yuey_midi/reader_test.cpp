@@ -203,6 +203,8 @@ int main(int argc, char** argv)
         check(yuey::retimeAbcTempo(abc, 120.6) == abc.replace("Q:1/4=120", "Q:1/4=121"),
               "fractional host tempo rounds to the backend's integer Q tempo");
     }
+    check(yuey::retimeAbcTempo("Q:1/4=120\nC8|", 123.45, true) == "Q:1/4=123.45\nC8|", "ACE Music keeps a fractional tempo");
+    check(yuey::retimeAbcTempo("Q:1/4=95.5", 120, true) == "Q:1/4=120", "a whole tempo is written without decimals");
     check(yuey::retimeAbcTempo("Q:1/8=120", 96) == "Q:1/8=96", "tempo edit keeps the beat unit without final newline");
     check(yuey::retimeAbcTempo("K:C\nC8|", 96) == "K:C\nC8|", "missing tempo leaves the score alone");
     check(yuey::retimeAbcTempo("Q:1/4=120\nC8|", 0) == "Q:1/4=120\nC8|", "invalid target tempo leaves the score alone");

@@ -202,16 +202,13 @@ juce::String makeYueyScaffoldAbc(double bpm,
     // L:1/16, so a bar is 16 sixteenths scaled by the meter.
     const int unitsPerBar = juce::jmax(1, 16 * num / den);
     const int total = juce::jlimit(1, 512, bars);
-    const int tempo = juce::jlimit(20, 400, juce::roundToInt(bpm));
 
     juce::StringArray out;
     out.add("X:1");
     out.add("T:");
     out.add("M:" + juce::String(num) + "/" + juce::String(den));
     out.add("L:1/16");
-    const auto bpmText = fractionalBpm ? juce::String(bpm, 4).trimCharactersAtEnd("0").trimCharactersAtEnd(".")
-                                       : juce::String(tempo);
-    out.add("Q:1/4=" + bpmText);
+    out.add("Q:1/4=" + yuey::abcTempoText(juce::jlimit(20.0, 400.0, bpm), fractionalBpm));
     out.add("V: Vocal clef=treble name=\"Vocal Melody\" snm=\"Vocal\"");
     out.add("V: Ins clef=treble name=\"Ins Melody\" snm=\"Inst.\"");
     out.add("K:" + yueyAbcKey(tonic, minor));
@@ -343,6 +340,7 @@ int countYueyScoreBars(const juce::String& abc)
 
 void Gary4juceAudioProcessorEditor::updateYueyEnablementSnapshot()
 {
+    updateAceMusicEnablementSnapshot();
     if (!yueyUI)
         return;
 
@@ -602,7 +600,7 @@ void Gary4juceAudioProcessorEditor::continueYueyFromTranscription(const juce::St
 
     if (adoptPlan)
         applyYueyPlanMetadata(renderAbc);
-        submitSongJson("/generate", juce::JSON::toString(juce::var(payload.get())),
+    submitSongJson("/generate", juce::JSON::toString(juce::var(payload.get())),
                     ActiveOp::YueyContinue,
                     adoptPlan ? "continuing from transcribed score" : "continuing from your midi");
 }
@@ -651,7 +649,15 @@ void parseMeter(const juce::String& meter, int& numerator, int& denominator)
     }
 }
 
-double aceMusicScoreSeconds(const juce::String& abc)
+// ACE Music renders to a length in seconds rather than reading it off the
+// score, so a score's own length is counted here.
+struct ScoreLength
+{
+    double seconds = 0.0;  // 0 when the tempo, meter or bars are missing
+    int bars = 0;
+};
+
+ScoreLength measureAbcScore(const juce::String& abc)
 {
     const auto fraction = [](const juce::String& text)
     {
@@ -698,7 +704,7 @@ double aceMusicScoreSeconds(const juce::String& abc)
     int count = 0;
     for (const auto& [name, length] : bars)
         count = juce::jmax(count, length);
-    return quarterBpm > 0.0 ? 240.0 * meter * count / quarterBpm : 0.0;
+    return { quarterBpm > 0.0 ? 240.0 * meter * count / quarterBpm : 0.0, count };
 }
 }  // namespace
 
@@ -714,12 +720,15 @@ void Gary4juceAudioProcessorEditor::readYueyMidi(YueyMidiInput& input, const juc
 
 int Gary4juceAudioProcessorEditor::effectiveYueyBpm()
 {
+    return yueyUI != nullptr ? effectiveSongBpm(*yueyUI) : juce::jmax(1, juce::roundToInt(currentYueyBpm));
+}
+
+int Gary4juceAudioProcessorEditor::effectiveSongBpm(const YueyUI& ui)
+{
     // Inside a host the project owns the tempo; standalone it is the tab's tempo control.
     const bool hostOwnsTempo = !juce::JUCEApplicationBase::isStandaloneApp()
         && audioProcessor.getCurrentBPM() > 0.0;
-    const double bpm = hostOwnsTempo ? audioProcessor.getCurrentBPM()
-                     : yueyUI != nullptr ? yueyUI->getBpm()
-                                         : currentYueyBpm;
+    const double bpm = hostOwnsTempo ? audioProcessor.getCurrentBPM() : ui.getBpm();
     return juce::jmax(1, juce::roundToInt(bpm));
 }
 
@@ -752,40 +761,45 @@ void Gary4juceAudioProcessorEditor::restoreYueyMidi()
 
 void Gary4juceAudioProcessorEditor::refreshYueyMidi()
 {
-    const int bpm = effectiveYueyBpm();
-    yueyMidiSummaryBpm = bpm;
+    // Both tabs offer the same two files, each at its own tempo and meter.
+    yueyMidiSummaryBpm = effectiveYueyBpm();
+    yueyMidiReady = yueyUI != nullptr && showYueyMidi(*yueyUI);
+    aceMusicMidiReady = aceMusicUI != nullptr && showYueyMidi(*aceMusicUI);
+    updateYueyEnablementSnapshot();
+}
+
+bool Gary4juceAudioProcessorEditor::showYueyMidi(YueyUI& ui)
+{
+    const int bpm = effectiveSongBpm(ui);
     int meterNumerator = 4, meterDenominator = 4;
-    parseMeter(yueyUI != nullptr ? yueyUI->getMeter() : currentYueyMeter, meterNumerator, meterDenominator);
+    parseMeter(ui.getMeter(), meterNumerator, meterDenominator);
 
     // What each lane makes on its own. This is what a slot's summary and its error come from, and
     // it is what decides whether the lane counts as populated.
-    yueyMidiMelody.alone = {};
-    yueyMidiChords.alone = {};
-    if (yueyMidiMelody.read)
-        yueyMidiMelody.alone = yueymidi::buildScore(&yueyMidiMelody.clip, nullptr, bpm, meterNumerator, meterDenominator);
-    if (yueyMidiChords.read)
-        yueyMidiChords.alone = yueymidi::buildScore(nullptr, &yueyMidiChords.clip, bpm, meterNumerator, meterDenominator);
-
-    if (yueyUI != nullptr)
+    const auto show = [&](YueyUI::MidiLane lane, const YueyMidiInput& input)
     {
-        auto show = [this, bpm](YueyUI::MidiLane lane, const YueyMidiInput& input)
-        {
-            if (input.file == juce::File())
-                yueyUI->showMidiEmpty(lane);
-            else if (input.usable())
-                yueyUI->showMidiLoaded(lane, input.file, yueymidi::summaryText(input.alone, bpm));
-            else
-                yueyUI->showMidiInvalid(lane, input.file, input.read ? input.alone.error : input.error);
-        };
-        show(YueyUI::MidiLane::Melody, yueyMidiMelody);
-        show(YueyUI::MidiLane::Chords, yueyMidiChords);
-    }
+        yueymidi::Score alone;
+        if (input.read)
+            alone = lane == YueyUI::MidiLane::Melody
+                ? yueymidi::buildScore(&input.clip, nullptr, bpm, meterNumerator, meterDenominator)
+                : yueymidi::buildScore(nullptr, &input.clip, bpm, meterNumerator, meterDenominator);
+        const bool usable = input.read && alone.ok;
+        if (input.file == juce::File())
+            ui.showMidiEmpty(lane);
+        else if (usable)
+            ui.showMidiLoaded(lane, input.file, yueymidi::summaryText(alone, bpm));
+        else
+            ui.showMidiInvalid(lane, input.file, input.read ? juce::String(alone.error) : input.error);
+        return usable;
+    };
+    const bool melody = show(YueyUI::MidiLane::Melody, yueyMidiMelody);
+    const bool chords = show(YueyUI::MidiLane::Chords, yueyMidiChords);
 
     // Two usable lanes also have to agree with each other: same length, same meter. The importer
     // reports a mismatch rather than cropping one to fit or repeating the shorter.
     juce::String note;
-    bool ready = yueyMidiMelody.usable() || yueyMidiChords.usable();
-    if (yueyMidiMelody.usable() && yueyMidiChords.usable())
+    bool ready = melody || chords;
+    if (melody && chords)
     {
         const auto together = yueymidi::buildScore(&yueyMidiMelody.clip, &yueyMidiChords.clip, bpm,
                                                     meterNumerator, meterDenominator);
@@ -795,17 +809,16 @@ void Gary4juceAudioProcessorEditor::refreshYueyMidi()
             ready = false;
         }
     }
-    yueyMidiReady = ready;
-    if (yueyUI != nullptr)
-        yueyUI->setMidiNote(note);
-    updateYueyEnablementSnapshot();
+    ui.setMidiNote(note);
+    return ready;
 }
 
-bool Gary4juceAudioProcessorEditor::buildYueyMidiScore(yueymidi::Score& score, juce::String& error)
+bool Gary4juceAudioProcessorEditor::buildYueyMidiScore(const YueyUI& ui, yueymidi::Score& score,
+                                                       juce::String& error)
 {
-    const int bpm = effectiveYueyBpm();
+    const int bpm = effectiveSongBpm(ui);
     int meterNumerator = 4, meterDenominator = 4;
-    parseMeter(yueyUI != nullptr ? yueyUI->getMeter() : currentYueyMeter, meterNumerator, meterDenominator);
+    parseMeter(ui.getMeter(), meterNumerator, meterDenominator);
 
     // Only a lane that converts on its own is used; one that was refused stays out of the score.
     auto usable = [&](const YueyMidiInput& input, bool melody) -> const yueymidi::Clip*
@@ -833,7 +846,7 @@ void Gary4juceAudioProcessorEditor::sendYueyMidi(bool remixing)
 {
     yueymidi::Score score;
     juce::String error;
-    if (!buildYueyMidiScore(score, error))
+    if (yueyUI == nullptr || !buildYueyMidiScore(*yueyUI, score, error))
     {
         showStatusMessage("midi: " + error, 6000);
         return;
@@ -863,131 +876,385 @@ void Gary4juceAudioProcessorEditor::sendYueyMidi(bool remixing)
                    ActiveOp::YueyRemix, "rendering your midi");
 }
 
-void Gary4juceAudioProcessorEditor::generateAceMusic()
+// ---------------------------------------------------------------------------
+// ACE Music
+//
+// The same tab as yuey under a different model: the score, midi and prompt all
+// work alike. What differs is the request. ACE Music renders to a length in
+// seconds and takes fractional tempos. Remix and score continuation are the
+// same two steps yuey's are: /transcribe, then /generate.
+
+namespace
 {
-    if (!aceMusicUI || isGenerating || !isServiceReachable(ServiceType::AceMusic))
-        return;
-    const auto prompt = aceMusicUI->getPrompt();
-    if (prompt.isEmpty())
+// Longer than this and the server refuses the render.
+constexpr double kAceMusicMaximumSeconds = 600.0;
+// What the server lets a natural length run to when it does not say.
+constexpr double kAceMusicNaturalCeiling = 120.0;
+// The most source audio the audio continuation takes.
+constexpr double kAceMusicContinuationSourceSeconds = 40.0;
+
+constexpr const char* aceMusicPrompts[] = {
+    "Late-night jazz trio with brushed snare, walking upright bass and warm piano voicings. Start the swing groove on the first downbeat.",
+    "Motorik indie rock with clean interlocking guitars, melodic bass and dry live drums. Add a brighter guitar harmony in the second section.",
+    "Dusty boom bap with a syncopated kick, crisp snare and chopped electric piano. Keep the bass in the pocket and leave space in the verse.",
+    "French house groove with filtered funk guitar, rubbery bass and a steady four-on-the-floor kick. Open up the filter for the chorus.",
+    "Dub reggae with a deep melodic bass line, offbeat organ and rimshot. Leave room around the beat for short tape echoes.",
+    "Dream pop with chorus guitar, soft drum machine and hazy analog pads. Bring in a countermelody as the arrangement opens up.",
+    "Broken-beat soul with Rhodes, syncopated live drums and warm electric bass. Let the chords turn over on clear bar lines.",
+    "Minimal synthwave with an arpeggiated bass, gated snare and a clear lead motif. Build a second layer over the same pulse.",
+    "Chamber folk with fingerpicked acoustic guitar, pizzicato cello and hand percussion. Introduce the rhythm immediately and keep a steady pace.",
+    "Cinematic downtempo with felt piano, low strings and a sparse kick. Build from a simple repeated motif to wider chord voicings.",
+    "Afrobeat with interlocking clean guitar, live percussion, melodic bass and short horn answers. Let the groove lead the arrangement.",
+    "Liquid drum and bass with soft electric piano, rounded sub bass and a rolling breakbeat. Keep the drums tight under the changing chords."
+};
+
+void setAceMusicLength(juce::DynamicObject& payload, double seconds)
+{
+    payload.setProperty("target_duration", seconds);
+    payload.setProperty("max_duration", seconds);
+}
+}  // namespace
+
+bool Gary4juceAudioProcessorEditor::isAceMusicOp(ActiveOp operation)
+{
+    switch (operation)
+    {
+        case ActiveOp::AceMusicGenerate:
+        case ActiveOp::AceMusicRemix:
+        case ActiveOp::AceMusicContinue:
+        case ActiveOp::AceMusicRemixTranscribe:
+        case ActiveOp::AceMusicScoreTranscribe:
+            return true;
+        default:
+            return false;
+    }
+}
+
+void Gary4juceAudioProcessorEditor::updateAceMusicEnablementSnapshot()
+{
+    if (!aceMusicUI)
         return;
 
-    const auto action = aceMusicUI->getAction();
-    const bool remixing = action == AceMusicUI::Action::Remix;
-    const bool continuingScore = action == AceMusicUI::Action::Continue && aceMusicUI->usesScoreContinuation();
-    const auto& score = aceMusicUI->getScore();
-    const bool renderingScore = action == AceMusicUI::Action::Generate && score.isNotEmpty();
-    const bool naturalLength = aceMusicUI->usesNaturalLength();
-    if (!juce::JUCEApplicationBase::isStandaloneApp())
-        aceMusicUI->setHostBpm(audioProcessor.getCurrentBPM());
-    const auto bpm = aceMusicUI->getBpm();
-    const auto key = aceMusicUI->getKey();
-    const auto meter = aceMusicUI->getMeter();
-    const auto meterNumerator = meter.upToFirstOccurrenceOf("/", false, false).getIntValue();
-    const auto meterDenominator = meter.fromFirstOccurrenceOf("/", false, false).getIntValue();
-    const auto bars = aceMusicUI->getBars();
-    const auto duration = naturalLength ? 0.0
-        : renderingScore ? aceMusicScoreSeconds(score)
-        : 240.0 * bars * meterNumerator / (bpm * meterDenominator);
-    if (!remixing && ((!naturalLength && (!std::isfinite(duration) || duration < 0.08 || duration > 600.0))
-                      || (!renderingScore && bpm > 400.0)))
+    const bool recordingAvailable = savedSamples > 0;
+    aceMusicUI->setAudioSourceAvailability(recordingAvailable, hasOutputAudio);
+
+    const bool ready = isServiceReachable(ServiceType::AceMusic) && aceMusicUI->getCreatePrompt().isNotEmpty();
+    const bool sourceReady = aceMusicUI->getMidiSourceSelected() ? aceMusicMidiReady
+        : (transformRecording ? recordingAvailable : hasOutputAudio);
+    aceMusicUI->setGenerateButtonEnabled(ready, ready && sourceReady, ready && sourceReady, isGenerating);
+}
+
+void Gary4juceAudioProcessorEditor::setAceMusicPrompt(const juce::String& text)
+{
+    if (!aceMusicUI)
+        return;
+    // One prompt for create, remix and continue, as on the yuey tab.
+    aceMusicUI->setCreatePrompt(text);
+    aceMusicUI->setRemixPrompt(text);
+    aceMusicUI->setContinuePrompt(text);
+    updateAceMusicEnablementSnapshot();
+}
+
+juce::String Gary4juceAudioProcessorEditor::pickAceMusicDicePrompt(const juce::String& current)
+{
+    const int count = static_cast<int>(std::size(aceMusicPrompts));
+    auto& random = juce::Random::getSystemRandom();
+    int pick = random.nextInt(count);
+    if (current == aceMusicPrompts[pick])
+        pick = (pick + 1 + random.nextInt(count - 1)) % count;
+    return aceMusicPrompts[pick];
+}
+
+juce::var Gary4juceAudioProcessorEditor::saveAceMusicState() const
+{
+    if (!aceMusicUI)
+        return pendingAceMusicState;
+    const auto& ui = *aceMusicUI;
+    juce::DynamicObject::Ptr state = new juce::DynamicObject();
+    state->setProperty("tab", static_cast<int>(ui.getCurrentSubTab()));
+    state->setProperty("prompt", ui.getCreatePrompt());
+    state->setProperty("instrumental", ui.getCreateInstrumental());
+    state->setProperty("remixInstrumental", ui.getRemixInstrumental());
+    state->setProperty("plan", ui.getCreateLetYueyPlan());
+    state->setProperty("bpm", ui.getBpm());
+    state->setProperty("key", ui.getKey());
+    state->setProperty("meter", ui.getMeter());
+    state->setProperty("fixedBars", ui.getCreateFixedBars());
+    state->setProperty("bars", ui.getCreateBars());
+    state->setProperty("continueFixedBars", ui.getContinueFixedBars());
+    state->setProperty("continueBars", ui.getContinueBars());
+    state->setProperty("audioContinuation", ui.getContinuationMethod() == YueyUI::ContinuationMethod::Audio);
+    state->setProperty("midiSelected", ui.getMidiSourceSelected());
+    state->setProperty("useSeed", ui.getUseSeedEnabled());
+    state->setProperty("seedText", ui.getSeedText());
+    state->setProperty("lastSeed", ui.getLastSeed());
+    return juce::var(state.get());
+}
+
+void Gary4juceAudioProcessorEditor::restoreAceMusicState(const juce::var& saved)
+{
+    if (!aceMusicUI)
     {
-        showStatusMessage(renderingScore ? "use an ABC score with tempo, meter, and complete bars (up to 10 minutes)"
-                                         : "choose a valid tempo and bar count for ACE Music", 5000);
+        pendingAceMusicState = saved;
         return;
     }
+    const auto* state = saved.getDynamicObject();
+    if (state == nullptr)
+        return;  // a session from before ACE Music keeps the tab's own defaults
 
-    auto payload = std::make_unique<juce::DynamicObject>();
-    payload->setProperty("prompt", prompt);
-    payload->setProperty("instrumental", aceMusicUI->getInstrumental());
-    if (!aceMusicUI->getInstrumental())
+    auto& ui = *aceMusicUI;
+    const auto read = [state](const char* name, const juce::var& fallback)
     {
-        payload->setProperty("lyrics", aceMusicUI->getLyrics());
-        if (const auto language = aceMusicUI->getLyricsLanguage(); language.isNotEmpty())
-            payload->setProperty("language", language);
-    }
-    payload->setProperty("seed", -1);
-    const auto setFixedLength = [&](double seconds)
-    {
-        payload->setProperty("target_duration", seconds);
-        payload->setProperty("max_duration", seconds);
+        return state->hasProperty(name) ? state->getProperty(name) : fallback;
     };
-    if (renderingScore)
+    setAceMusicPrompt(read("prompt", juce::String()).toString());
+    ui.setCreateInstrumental(static_cast<bool>(read("instrumental", ui.getCreateInstrumental())));
+    ui.setRemixInstrumental(static_cast<bool>(read("remixInstrumental", ui.getRemixInstrumental())));
+    ui.setCreateLetYueyPlan(static_cast<bool>(read("plan", ui.getCreateLetYueyPlan())));
+    ui.setBpm(static_cast<double>(read("bpm", ui.getBpm())));
+    ui.setKey(read("key", ui.getKey()).toString());
+    ui.setMeter(read("meter", ui.getMeter()).toString());
+    ui.setCreateLength(static_cast<bool>(read("fixedBars", ui.getCreateFixedBars())),
+                       static_cast<int>(read("bars", ui.getCreateBars())));
+    ui.setContinueLength(static_cast<bool>(read("continueFixedBars", ui.getContinueFixedBars())),
+                         static_cast<int>(read("continueBars", ui.getContinueBars())));
+    ui.setContinuationMethod(static_cast<bool>(read("audioContinuation", false))
+        ? YueyUI::ContinuationMethod::Audio : YueyUI::ContinuationMethod::Score);
+    ui.setLastSeed(read("lastSeed", juce::String()).toString());
+    ui.setSeedState(static_cast<bool>(read("useSeed", false)), read("seedText", juce::String()).toString());
+    ui.setMidiSourceSelected(static_cast<bool>(read("midiSelected", false)));
+    ui.setCurrentSubTab(static_cast<YueyUI::SubTab>(juce::jlimit(0, 2, static_cast<int>(read("tab", 0)))));
+}
+
+juce::DynamicObject::Ptr Gary4juceAudioProcessorEditor::makeAceMusicPayload() const
+{
+    juce::DynamicObject::Ptr payload = new juce::DynamicObject();
+    payload->setProperty("prompt", aceMusicJob.prompt);
+    payload->setProperty("instrumental", aceMusicJob.instrumental);
+    if (!aceMusicJob.instrumental && aceMusicJob.lyrics.isNotEmpty())
     {
-        payload->setProperty("abc", score);
-        setFixedLength(duration);
-        submitSongJson("/generate", juce::JSON::toString(juce::var(payload.release())),
-                       ActiveOp::AceMusicGenerate, "rendering the edited score");
+        payload->setProperty("lyrics", aceMusicJob.lyrics);
+        payload->setProperty("language", aceMusicJob.language);
+    }
+    payload->setProperty("seed", aceMusicJob.seed);
+    return payload;
+}
+
+// What the tab says now. Remix and score continuation transcribe first, and
+// the render that follows uses these rather than whatever was changed since.
+void Gary4juceAudioProcessorEditor::readAceMusicJob(YueyUI::SubTab tab)
+{
+    auto& ui = *aceMusicUI;
+    if (!juce::JUCEApplicationBase::isStandaloneApp() && audioProcessor.getCurrentBPM() > 0.0)
+        ui.setBpm(audioProcessor.getCurrentBPM());
+
+    AceMusicJob job;
+    job.prompt = ui.getCreatePrompt();
+    job.lyrics = currentCareyLyrics.trim();
+    job.language = currentCareyLanguage;
+    job.instrumental = tab == YueyUI::SubTab::Create ? ui.getCreateInstrumental() : ui.getRemixInstrumental();
+    job.seed = ui.getSeed();
+    job.bpm = ui.getBpm();
+    job.naturalLength = tab == YueyUI::SubTab::Create ? ui.createsNaturalLength()
+        : tab == YueyUI::SubTab::Continue && !ui.getContinueFixedBars();
+    job.bars = tab == YueyUI::SubTab::Create ? ui.getCreateBars() : ui.getContinueBars();
+    parseMeter(ui.getMeter(), job.meterNumerator, job.meterDenominator);
+    aceMusicJob = std::move(job);
+}
+
+void Gary4juceAudioProcessorEditor::sendToAceMusic()
+{
+    if (!aceMusicUI || isGenerating)
+        return;
+    if (!isServiceReachable(ServiceType::AceMusic))
+    {
+        showStatusMessage("ACE Music not reachable - check connection first", 4000);
         return;
     }
-    if (action != AceMusicUI::Action::Generate)
+    auto& ui = *aceMusicUI;
+    const auto tab = ui.getCurrentSubTab();
+    readAceMusicJob(tab);
+    if (aceMusicJob.prompt.isEmpty())
     {
-        const auto source = aceMusicUI->usesRecording() ? getGaryBufferFile() : getGaryOutputFile();
-        if (!source.existsAsFile())
+        showStatusMessage("add an ACE Music prompt first", 3000);
+        return;
+    }
+    if (aceMusicJob.bpm < 20.0 || aceMusicJob.bpm > 400.0)
+    {
+        showStatusMessage("ACE Music needs a tempo between 20 and 400 bpm", 4000);
+        return;
+    }
+    if (!aceMusicJob.instrumental && aceMusicJob.lyrics.isEmpty())
+        showStatusMessage("no lyrics - ACE Music has no words to sing", 4000);
+
+    const double barSeconds = 240.0 * aceMusicJob.meterNumerator / (aceMusicJob.meterDenominator * aceMusicJob.bpm);
+
+    if (tab == YueyUI::SubTab::Create)
+    {
+        auto payload = makeAceMusicPayload();
+        const auto key = ui.getKey();
+        const bool noKey = ui.isKeyNone();
+        const bool planning = ui.getCreateLetYueyPlan();
+        if (!planning && !noKey)
         {
-            showStatusMessage(aceMusicUI->usesRecording() ? "record or import audio first" : "generate or load output audio first", 5000);
-            return;
+            // We write the score, as on the yuey tab: chords over rests, so the
+            // render starts at once and the melody stays the model's own.
+            const int variation = juce::Random::getSystemRandom().nextInt(
+                yueyScaffoldVariationCount(yueyKeyIsMinor(key)));
+            payload->setProperty("abc", makeYueyScaffoldAbc(aceMusicJob.bpm, key, ui.getMeter(),
+                                                            aceMusicJob.bars, variation, true));
         }
-        juce::AudioFormatManager formats;
-        formats.registerBasicFormats();
-        const std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(source));
-        if (reader == nullptr || reader->sampleRate <= 0.0 || reader->lengthInSamples <= 0)
+        else
         {
-            showStatusMessage("could not read ACE Music source audio", 5000);
-            return;
+            payload->setProperty("bpm", aceMusicJob.bpm);
+            payload->setProperty("meter", aceMusicJob.meterNumerator);
+            payload->setProperty("meter_denominator", aceMusicJob.meterDenominator);
+            if (!noKey)
+                payload->setProperty("key", key);
+            if (planning)
+                payload->setProperty("generate_score", true);
         }
-        const double sourceSeconds = static_cast<double>(reader->lengthInSamples) / reader->sampleRate;
-        if (!remixing && !continuingScore && (sourceSeconds > 40.0 || reader->numChannels > 2))
+        std::optional<double> naturalSource;
+        if (aceMusicJob.naturalLength)
+            naturalSource = 0.0;
+        else
         {
-            showStatusMessage("ACE Music continuation needs a mono or stereo source up to 40 seconds", 6000);
-            return;
+            const double seconds = aceMusicJob.bars * barSeconds;
+            if (seconds > kAceMusicMaximumSeconds)
+            {
+                showStatusMessage("that many bars is over ACE Music's 10 minute limit", 5000);
+                return;
+            }
+            setAceMusicLength(*payload, seconds);
         }
-        const double totalSeconds = remixing ? sourceSeconds : sourceSeconds + duration;
-        // Base64 must fit the server's 64 MiB JSON limit with room for the prompt and lyrics.
-        if (totalSeconds > 600.0 || source.getSize() > 47 * 1024 * 1024)
-        {
-            showStatusMessage("select a shorter source or fewer continuation bars", 5000);
-            return;
-        }
-        juce::MemoryBlock audio;
-        if (!source.loadFileAsData(audio) || audio.isEmpty())
-        {
-            showStatusMessage("could not load ACE Music source audio", 5000);
-            return;
-        }
-        payload->setProperty("audio_data", juce::Base64::toBase64(audio.getData(), audio.getSize()));
-        if (!remixing)
-        {
-            if (!naturalLength)
-                setFixedLength(totalSeconds);
-            payload->setProperty("continuation_method", continuingScore ? "score" : "audio");
-        }
-        submitSongJson(remixing ? "/cover" : "/continue", juce::JSON::toString(juce::var(payload.release())),
-                       ActiveOp::AceMusicGenerate, remixing ? "remixing the transcribed score"
-                           : continuingScore ? "continuing the transcribed score" : "continuing source audio",
-                       naturalLength ? std::optional{sourceSeconds} : std::nullopt);
+        submitSongJson("/generate", juce::JSON::toString(juce::var(payload.get())),
+                       ActiveOp::AceMusicGenerate, "creating with ACE Music", naturalSource);
         return;
     }
 
-    payload->setProperty("bpm", bpm);
-    payload->setProperty("meter", meterNumerator);
-    payload->setProperty("meter_denominator", meterDenominator);
-    if (!naturalLength)
-        setFixedLength(duration);
-    if (key != "none")
-        payload->setProperty("key", key);
-    if (aceMusicUI->getModelPlanning())
+    const bool remixing = tab == YueyUI::SubTab::Remix;
+
+    // A midi source is already a score: nothing to load, nothing to transcribe.
+    if (ui.getMidiSourceSelected())
     {
-        payload->setProperty("generate_score", true);
+        yueymidi::Score score;
+        juce::String error;
+        if (!buildYueyMidiScore(ui, score, error))
+        {
+            showStatusMessage("midi: " + error, 6000);
+            return;
+        }
+        aceMusicJob.fromMidi = true;
+        renderAceMusicScore(juce::String(score.abc), !remixing);
+        return;
     }
-    else if (key != "none")
+
+    const bool continuingAudio = !remixing && ui.getContinuationMethod() == YueyUI::ContinuationMethod::Audio;
+    const auto source = transformRecording ? getGaryBufferFile() : getGaryOutputFile();
+    if (!source.existsAsFile())
     {
-        const auto variation = juce::Random::getSystemRandom().nextInt(
-            yueyScaffoldVariationCount(yueyKeyIsMinor(key)));
-        payload->setProperty("abc", makeYueyScaffoldAbc(bpm, key, meter, bars, variation, true));
+        showStatusMessage(transformRecording
+            ? "save a recording before asking ACE Music to use it"
+            : "generate or load output audio before asking ACE Music to use it", 5000);
+        return;
     }
-    submitSongJson("/generate", juce::JSON::toString(juce::var(payload.release())),
-                   ActiveOp::AceMusicGenerate, "creating with ACE Music",
-                   naturalLength ? std::optional{0.0} : std::nullopt);
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    const std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(source));
+    if (reader == nullptr || reader->sampleRate <= 0.0 || reader->lengthInSamples <= 0)
+    {
+        showStatusMessage("could not read ACE Music source audio", 5000);
+        return;
+    }
+    const double sourceSeconds = static_cast<double>(reader->lengthInSamples) / reader->sampleRate;
+    if (continuingAudio && (sourceSeconds > kAceMusicContinuationSourceSeconds || reader->numChannels > 2))
+    {
+        showStatusMessage("audio continuation needs a mono or stereo source up to 40 seconds - "
+                          "crop it, or continue from the score", 6000);
+        return;
+    }
+    const double addedSeconds = continuingAudio && !aceMusicJob.naturalLength ? aceMusicJob.bars * barSeconds : 0.0;
+    // Base64 must fit the server's 64 MiB JSON limit with room for the prompt and lyrics.
+    if (sourceSeconds + addedSeconds > kAceMusicMaximumSeconds || source.getSize() > 47 * 1024 * 1024)
+    {
+        showStatusMessage("select a shorter source or fewer continuation bars", 5000);
+        return;
+    }
+    juce::MemoryBlock audio;
+    if (!source.loadFileAsData(audio) || audio.isEmpty())
+    {
+        showStatusMessage("could not load ACE Music source audio", 5000);
+        return;
+    }
+    const auto encodedAudio = juce::Base64::toBase64(audio.getData(), audio.getSize());
+
+    if (!continuingAudio)
+    {
+        juce::DynamicObject::Ptr transcription = new juce::DynamicObject();
+        transcription->setProperty("audio_data", encodedAudio);
+        submitSongJson("/transcribe", juce::JSON::toString(juce::var(transcription.get())),
+                       remixing ? ActiveOp::AceMusicRemixTranscribe : ActiveOp::AceMusicScoreTranscribe,
+                       remixing ? "transcribing score for remix" : "transcribing score for continuation");
+        return;
+    }
+
+    auto payload = makeAceMusicPayload();
+    payload->setProperty("audio_data", encodedAudio);
+    payload->setProperty("continuation_method", "audio");
+    if (!aceMusicJob.naturalLength)
+        setAceMusicLength(*payload, sourceSeconds + addedSeconds);
+    submitSongJson("/continue", juce::JSON::toString(juce::var(payload.get())),
+                   ActiveOp::AceMusicContinue, "continuing from source audio",
+                   aceMusicJob.naturalLength ? std::optional<double>(sourceSeconds) : std::nullopt);
+}
+
+// The second step of a remix or score continuation, and the only one for midi:
+// the score at our tempo, rendered as it is or extended first.
+void Gary4juceAudioProcessorEditor::renderAceMusicScore(const juce::String& source, bool continuing)
+{
+    const juce::String job = continuing ? "score continuation" : "remix";
+    if (source.trim().isEmpty())
+    {
+        handleGenerationFailure(job + " failed: transcription returned no score");
+        return;
+    }
+    const auto abc = retimeAbcTempo(source, aceMusicJob.bpm, true);
+    const auto length = measureAbcScore(abc);
+    if (length.seconds <= 0.0 || length.bars <= 0)
+    {
+        handleGenerationFailure(job + " failed: could not count the score's bars");
+        return;
+    }
+    const double added = continuing && !aceMusicJob.naturalLength
+        ? aceMusicJob.bars * length.seconds / length.bars : 0.0;
+    if (length.seconds + added > kAceMusicMaximumSeconds)
+    {
+        handleGenerationFailure(job + " failed: at this tempo it is over ACE Music's 10 minute limit");
+        return;
+    }
+
+    auto payload = makeAceMusicPayload();
+    payload->setProperty(continuing ? "abc_prefix" : "abc", abc);
+    const bool natural = continuing && aceMusicJob.naturalLength;
+    if (!natural)
+        setAceMusicLength(*payload, length.seconds + added);
+    submitSongJson("/generate", juce::JSON::toString(juce::var(payload.get())),
+                   continuing ? ActiveOp::AceMusicContinue : ActiveOp::AceMusicRemix,
+                   aceMusicJob.fromMidi ? (continuing ? "continuing from your midi" : "rendering your midi")
+                       : continuing ? "continuing from transcribed score" : "remixing from transcribed score",
+                   natural ? std::optional<double>(length.seconds) : std::nullopt);
+}
+
+void Gary4juceAudioProcessorEditor::applyAceMusicPlanMetadata(const juce::String& abc)
+{
+    // A midi score is always written in C, which says nothing about its key.
+    if (!aceMusicUI || aceMusicJob.fromMidi || abc.trim().isEmpty())
+        return;
+    const bool hostOwnsTempo = !juce::JUCEApplicationBase::isStandaloneApp()
+        && audioProcessor.getCurrentBPM() > 0.0;
+    aceMusicUI->applyPlanMetadata(abc, !hostOwnsTempo);
+    if (aceMusicUI->getMidiSourceSelected())
+        refreshYueyMidi();
 }
 
 void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
@@ -996,7 +1263,7 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
                                                    const juce::String& activity,
                                                    std::optional<double> naturalSourceSeconds)
 {
-    const bool aceMusic = operation == ActiveOp::AceMusicGenerate;
+    const bool aceMusic = isAceMusicOp(operation);
     if (aceMusic)
         aceMusicHasProgress = false;
     const auto service = aceMusic ? ServiceType::AceMusic : ServiceType::Yuey;
@@ -1032,7 +1299,8 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
         juce::String responseText;
         juce::String validationError;
         auto postBody = json;
-        double naturalCeiling = AceMusicUI::kNaturalLengthCeiling;
+        double naturalCeiling = kAceMusicNaturalCeiling;
+        double reportedCeiling = -1.0;
         int statusCode = 0;
         bool durationSupported = propsUrl.isEmpty();
         bool planningSupported = !needsValidatedPlanning;
@@ -1053,8 +1321,8 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
                         planningSupported = !needsValidatedPlanning
                             || static_cast<bool>(object->getProperty("validated_score_planning"));
                         const auto declaredCeiling = static_cast<double>(object->getProperty("natural_max_seconds"));
-                        if (declaredCeiling >= AceMusicUI::kNaturalLengthCeiling && declaredCeiling <= 600.0)
-                            naturalCeiling = declaredCeiling;
+                        if (declaredCeiling >= kAceMusicNaturalCeiling && declaredCeiling <= kAceMusicMaximumSeconds)
+                            naturalCeiling = reportedCeiling = declaredCeiling;
                     }
                 }
             }
@@ -1081,10 +1349,12 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
 
         juce::MessageManager::callAsync([asyncAlive, editor, generationToken,
                                          responseText, statusCode, activity, name, durationSupported, planningSupported,
-                                         naturalSourceSeconds, request, endpoint, validationError]()
+                                         naturalSourceSeconds, request, endpoint, validationError, reportedCeiling]()
         {
             const auto alive = asyncAlive.lock();
             if (alive == nullptr || !alive->load(std::memory_order_acquire)) return;
+            if (reportedCeiling > 0.0 && editor->aceMusicUI)
+                editor->aceMusicUI->setNaturalLengthCeiling(reportedCeiling);
             if (!editor->isGenerationAsyncWorkCurrent(generationToken) || !editor->isGenerating) return;
 
             auto fail = [editor](const juce::String& message)
@@ -1111,7 +1381,7 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
             }
             if (statusCode >= 200 && statusCode < 300 && !planningSupported)
             {
-                fail("Let ACE Music plan needs the updated ACE Music server");
+                fail("let ACE Music plan needs a newer ACE Music server");
                 return;
             }
             if (statusCode < 200 || statusCode >= 300 || responseText.isEmpty())
@@ -1255,6 +1525,7 @@ void Gary4juceAudioProcessorEditor::persistYueyScore()
     }
 
     juce::DynamicObject::Ptr meta = new juce::DynamicObject();
+    meta->setProperty("model", yueyScore.aceMusic ? "acemusic" : "yuey");
     meta->setProperty("sourceOp", yueyScore.sourceOp);
     meta->setProperty("originalTempo", yueyScore.originalTempo);
     meta->setProperty("workingTempo", yueyScore.workingTempo);
@@ -1267,12 +1538,17 @@ void Gary4juceAudioProcessorEditor::persistYueyScore()
 }
 
 void Gary4juceAudioProcessorEditor::attachYueyScore(juce::DynamicObject* completedResponse,
-                                                    const juce::String& sourceOp)
+                                                    const juce::String& sourceOp,
+                                                    bool aceMusic)
 {
     if (completedResponse == nullptr)
         return;
 
-    const auto abc = completedResponse->getProperty("abc").toString();
+    // ACE Music plans a whole song even for a short render, and says which part
+    // of it the audio covers. That part is the score of what they are hearing.
+    auto abc = aceMusic ? completedResponse->getProperty("rendered_abc").toString() : juce::String();
+    if (abc.trim().isEmpty())
+        abc = completedResponse->getProperty("abc").toString();
     if (abc.trim().isEmpty())
     {
         // A render without a score is not worth interrupting the user over, but
@@ -1282,6 +1558,7 @@ void Gary4juceAudioProcessorEditor::attachYueyScore(juce::DynamicObject* complet
     }
 
     YueyScore score;
+    score.aceMusic = aceMusic;
     score.originalAbc = abc;
     score.sourceOp = sourceOp;
     score.originalTempo = readAbcTempo(abc);
@@ -1292,10 +1569,10 @@ void Gary4juceAudioProcessorEditor::attachYueyScore(juce::DynamicObject* complet
     // has to sit on the grid the user is working to. The original is untouched.
     const double hostBpm = juce::JUCEApplicationBase::isStandaloneApp()
         ? 0.0 : audioProcessor.getCurrentBPM();
-    score.workingAbc = hostBpm > 0.0 ? retimeAbcTempo(abc, hostBpm) : abc;
+    score.workingAbc = hostBpm > 0.0 ? retimeAbcTempo(abc, hostBpm, aceMusic) : abc;
     score.workingTempo = readAbcTempo(score.workingAbc);
     score.syncedToHost = hostBpm > 0.0
-        && score.workingTempo == (double) juce::roundToInt(hostBpm);
+        && std::abs(score.workingTempo - (aceMusic ? hostBpm : (double) juce::roundToInt(hostBpm))) < 0.01;
 
     if (auto* midiFiles = completedResponse->getProperty("midi_files").getDynamicObject())
     {
@@ -1364,6 +1641,7 @@ bool Gary4juceAudioProcessorEditor::loadYueyScoreFromDisk()
     const auto meta = juce::JSON::parse(directory.getChildFile("meta.json").loadFileAsString());
     if (auto* object = meta.getDynamicObject())
     {
+        score.aceMusic = object->getProperty("model").toString() == "acemusic";
         score.sourceOp = object->getProperty("sourceOp").toString();
         score.originalTempo = (double) object->getProperty("originalTempo");
         score.workingTempo = (double) object->getProperty("workingTempo");
@@ -1964,7 +2242,7 @@ void Gary4juceAudioProcessorEditor::dragYueyMidi()
     for (const auto* lane : lanes)
     {
         const auto file = directory.getChildFile(
-            "yuey_" + yueyLaneLabel(lane->name) + "_" + stamp + ".mid");
+            (yueyScore.aceMusic ? "acemusic_" : "yuey_") + yueyLaneLabel(lane->name) + "_" + stamp + ".mid");
         if (!writeDataToFileSafely(file, lane->bytes.getData(), lane->bytes.getSize())
             || !file.existsAsFile() || file.getSize() <= 0)
         {
@@ -2010,6 +2288,12 @@ void Gary4juceAudioProcessorEditor::updateYueyScoreOverlayState()
     // with no lane worth dragging, so the two handles appear independently.
     const bool haveScore = hasOutputAudio && hasYueyScore();
     const bool haveLanes = haveScore && !yueyScore.midi.empty();
+    if (haveScore)
+    {
+        const auto model = yueyScore.modelName();
+        yueyMidiButton.setTooltip("drag the midi " + model + " rendered into your daw");
+        yueyScoreButton.setTooltip("read and edit the abc score " + model + " rendered, then render it again");
+    }
 
     if (yueyMidiButton.isVisible() != haveLanes || yueyScoreButton.isVisible() != haveScore)
     {
@@ -2164,7 +2448,11 @@ YueyAbcCheck checkYueyAbc(const juce::String& abc)
 class YueyScorePopout final : public juce::Component
 {
 public:
-    YueyScorePopout(juce::String working,
+    // `modelIn` names who renders it. Only yuey can be told how closely to
+    // follow a score, so `followsScoreIn` leaves that row out for ACE Music.
+    YueyScorePopout(juce::String modelIn,
+                    bool followsScoreIn,
+                    juce::String working,
                     juce::String original,
                     juce::String summary,
                     juce::String healthUrlIn,
@@ -2173,7 +2461,9 @@ public:
                     std::function<juce::String(const juce::String&, juce::String&)> roll,
                     std::function<void(const juce::String&, bool, const juce::String&)> render,
                     std::function<void(const juce::String&, const juce::String&)> save)
-        : originalAbc(std::move(original)),
+        : model(std::move(modelIn)),
+          followsScore(followsScoreIn),
+          originalAbc(std::move(original)),
           healthUrl(std::move(healthUrlIn)),
           transformUrl(std::move(transformUrlIn)),
           onRoll(std::move(roll)),
@@ -2190,8 +2480,8 @@ public:
         meta.setColour(juce::Label::textColourId, Theme::Colors::TextSecondary);
         addAndMakeVisible(meta);
 
-        // The score carries the notes; this carries the sound. It is the yuey
-        // tab's prompt, so a render started here and one started there agree.
+        // The score carries the notes; this carries the sound. It is the
+        // model's own tab's prompt, so a render started here and one started there agree.
         promptLabel.setText("style prompt", juce::dontSendNotification);
         promptLabel.setFont(juce::FontOptions(11.0f));
         promptLabel.setColour(juce::Label::textColourId, Theme::Colors::TextSecondary);
@@ -2241,20 +2531,23 @@ public:
         status.setJustificationType(juce::Justification::centredLeft);
         addAndMakeVisible(status);
 
-        followLabel.setText("yuey follows", juce::dontSendNotification);
+        followLabel.setText(model + " follows", juce::dontSendNotification);
         followLabel.setFont(juce::FontOptions(11.0f));
         followLabel.setColour(juce::Label::textColourId, Theme::Colors::TextSecondary);
-        addAndMakeVisible(followLabel);
+        addChildComponent(followLabel);
+        followLabel.setVisible(followsScore);
 
         followBox.addItem("melody only", 1);
         followBox.addItem("the full score", 2);
         followBox.setSelectedId(1, juce::dontSendNotification);
         followBox.onChange = [this]() { updateFollowHint(); };
-        addAndMakeVisible(followBox);
+        addChildComponent(followBox);
+        followBox.setVisible(followsScore);
 
         followHint.setFont(juce::FontOptions(10.0f));
         followHint.setColour(juce::Label::textColourId, Theme::Colors::TextSecondary);
-        addAndMakeVisible(followHint);
+        addChildComponent(followHint);
+        followHint.setVisible(followsScore);
         updateFollowHint();
 
         copyButton.setButtonText("copy");
@@ -2268,7 +2561,7 @@ public:
         addAndMakeVisible(copyButton);
 
         revertButton.setButtonText("revert");
-        revertButton.setTooltip("go back to the score yuey rendered");
+        revertButton.setTooltip("go back to the score " + model + " rendered");
         revertButton.onClick = [this]()
         {
             editor.setText(originalAbc, juce::dontSendNotification);
@@ -2311,7 +2604,7 @@ public:
                      "swaps the two lanes: the instrument line becomes the sung melody and "
                      "the vocal melody moves to the instrument. chords stay where they are");
         addTransform(dropChordsButton, "no chords", "drop_chords",
-                     "removes the chord symbols so yuey harmonises the melody itself. "
+                     "removes the chord symbols so " + model + " harmonises the melody itself. "
                      "on a score with no melody that leaves it very little to go on");
 
         const juce::String pitchTip =
@@ -2365,7 +2658,7 @@ public:
         // Where the quick edits go, and why they are not there when they are not.
         editsNote.setFont(juce::FontOptions(11.0f));
         editsNote.setColour(juce::Label::textColourId, Theme::Colors::TextSecondary);
-        editsNote.setText("quick edits: asking yuey which it offers...", juce::dontSendNotification);
+        editsNote.setText("quick edits: asking " + model + " which it offers...", juce::dontSendNotification);
         addAndMakeVisible(editsNote);
 
         revalidate();
@@ -2430,11 +2723,14 @@ public:
                 component->setBounds(row.removeFromLeft(width).reduced(1, 6));
         }
 
-        auto follow = area.removeFromBottom(26);
-        followLabel.setBounds(follow.removeFromLeft(74));
-        followBox.setBounds(follow.removeFromLeft(130).reduced(0, 1));
-        follow.removeFromLeft(8);
-        followHint.setBounds(follow);
+        if (followsScore)
+        {
+            auto follow = area.removeFromBottom(26);
+            followLabel.setBounds(follow.removeFromLeft(74));
+            followBox.setBounds(follow.removeFromLeft(130).reduced(0, 1));
+            follow.removeFromLeft(8);
+            followHint.setBounds(follow);
+        }
 
         status.setBounds(area.removeFromBottom(20));
         area.removeFromBottom(4);
@@ -2545,7 +2841,7 @@ private:
     {
         if (healthUrl.isEmpty())
         {
-            showEditsNote("no yuey backend is set");
+            showEditsNote("no " + model + " backend is set");
             return;
         }
         juce::Component::SafePointer<YueyScorePopout> safe(this);
@@ -2573,8 +2869,8 @@ private:
                 if (statusCode < 200 || statusCode >= 300)
                 {
                     self->showEditsNote(statusCode > 0
-                        ? "yuey answered HTTP " + juce::String(statusCode) + " - is it running?"
-                        : juce::String("yuey did not answer - is it running?"));
+                        ? self->model + " answered HTTP " + juce::String(statusCode) + " - is it running?"
+                        : self->model + " did not answer - is it running?");
                     return;
                 }
                 juce::StringArray ops;
@@ -2587,7 +2883,7 @@ private:
                 self->supported = ops;
                 self->updateTransformButtons();
                 if (ops.isEmpty())
-                    self->showEditsNote("this yuey is older and offers none; update it to get them");
+                    self->showEditsNote("this " + self->model + " is older and offers none; update it to get them");
                 self->resized();
             });
         });
@@ -2640,7 +2936,7 @@ private:
                     auto error = yueyErrorText(object);
                     if (error.isEmpty())
                         error = statusCode > 0 ? "HTTP " + juce::String(statusCode)
-                                               : juce::String("yuey did not answer");
+                                               : self->model + " did not answer";
                     self->updateTransformButtons();
                     self->setStatus("edit failed: " + error, juce::Colours::orange);
                     // Put the knob back where the score is, so it does not retry.
@@ -2689,6 +2985,8 @@ private:
         });
     }
 
+    const juce::String model;
+    const bool followsScore;
     juce::String originalAbc;
     juce::String healthUrl, transformUrl;
     // Gives a new prompt for the current one, or an empty string with the reason.
@@ -2725,23 +3023,24 @@ void Gary4juceAudioProcessorEditor::openYueyScoreEditor()
     if (!hasYueyScore())
         return;
 
+    const bool aceMusic = yueyScore.aceMusic;
     juce::String summary;
     if (yueyScore.bars > 0)
         summary << yueyScore.bars << " bars";
     if (yueyScore.workingTempo > 0.0)
     {
         if (summary.isNotEmpty()) summary << "  ·  ";
-        summary << "Q:" << juce::String(juce::roundToInt(yueyScore.workingTempo));
+        summary << "Q:" << yuey::abcTempoText(yueyScore.workingTempo, aceMusic);
         // The original stays available until they save over it, so say which
         // number is in the box and what it used to be.
         if (yueyScore.syncedToHost)
         {
             summary << " synced to project";
             if (yueyScore.originalTempo > 0.0
-                && juce::roundToInt(yueyScore.originalTempo)
-                    != juce::roundToInt(yueyScore.workingTempo))
-                summary << " (yuey wrote "
-                        << juce::String(juce::roundToInt(yueyScore.originalTempo)) << ")";
+                && yuey::abcTempoText(yueyScore.originalTempo, aceMusic)
+                    != yuey::abcTempoText(yueyScore.workingTempo, aceMusic))
+                summary << " (" << yueyScore.modelName() << " wrote "
+                        << yuey::abcTempoText(yueyScore.originalTempo, aceMusic) << ")";
         }
     }
     if (yueyScore.sourceOp.isNotEmpty())
@@ -2753,22 +3052,25 @@ void Gary4juceAudioProcessorEditor::openYueyScoreEditor()
         summary << "  ·  the output was edited after this was rendered";
 
     // Create, remix and continue share one prompt, so this is the prompt the
-    // yuey tab shows, whichever sub-tab made the score.
-    const juce::String initialPrompt = currentYueyCreatePrompt.trim();
+    // model's tab shows, whichever sub-tab made the score.
+    const auto service = aceMusic ? ServiceType::AceMusic : ServiceType::Yuey;
+    const juce::String initialPrompt = yueyScorePrompt();
 
     juce::Component::SafePointer<Gary4juceAudioProcessorEditor> safeThis = this;
     // Asked directly rather than gated on the reachability snapshot, which can
     // lag a backend that just came up; the answer decides.
     auto* content = new YueyScorePopout(
-        yueyScore.workingAbc, yueyScore.originalAbc, summary,
-        getServiceUrl(ServiceType::Yuey, "/health"),
-        getServiceUrl(ServiceType::Yuey, "/score/transform"),
+        yueyScore.modelName(), !aceMusic, yueyScore.workingAbc, yueyScore.originalAbc, summary,
+        getServiceUrl(service, "/health"),
+        getServiceUrl(service, "/score/transform"),
         initialPrompt,
-        [safeThis](const juce::String& current, juce::String& problem) -> juce::String
+        [safeThis, aceMusic](const juce::String& current, juce::String& problem) -> juce::String
         {
             auto* editor = safeThis.getComponent();
             if (editor == nullptr)
                 return {};
+            if (aceMusic)
+                return pickAceMusicDicePrompt(current);
             // The render below is a create-style job, so it rolls from create's pool.
             return editor->pickYueyDicePrompt(editor->currentYueyCreateInstrumental, current, problem);
         },
@@ -2789,7 +3091,7 @@ void Gary4juceAudioProcessorEditor::openYueyScoreEditor()
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned(content);
     options.content->setSize(760, 560);
-    options.dialogTitle = "yuey score";
+    options.dialogTitle = yueyScore.modelName() + " score";
     options.dialogBackgroundColour = juce::Colour(0xff1e1e1e);
     options.escapeKeyTriggersCloseButton = true;
     options.useNativeTitleBar = true;
@@ -2814,10 +3116,22 @@ void Gary4juceAudioProcessorEditor::saveYueyWorkingScore(const juce::String& abc
     persistYueyScore();
 }
 
+juce::String Gary4juceAudioProcessorEditor::yueyScorePrompt() const
+{
+    if (yueyScore.aceMusic)
+        return aceMusicUI != nullptr ? aceMusicUI->getCreatePrompt() : juce::String();
+    return currentYueyCreatePrompt.trim();
+}
+
 void Gary4juceAudioProcessorEditor::saveYueyScorePrompt(const juce::String& prompt)
 {
-    if (prompt.trim() == currentYueyCreatePrompt.trim())
+    if (prompt.trim() == yueyScorePrompt())
         return;
+    if (yueyScore.aceMusic)
+    {
+        setAceMusicPrompt(prompt.trim());
+        return;
+    }
 
     // It is the yuey tab's prompt, so what the window shows and what the tab
     // shows never disagree.
@@ -2833,19 +3147,26 @@ void Gary4juceAudioProcessorEditor::renderYueyScore(const juce::String& abc, boo
         showStatusMessage("the score is empty - nothing to render", 3000);
         return;
     }
-    if (!isServiceReachable(ServiceType::Yuey))
+    const bool aceMusic = yueyScore.aceMusic;
+    const auto model = yueyScore.modelName();
+    if (!isServiceReachable(aceMusic ? ServiceType::AceMusic : ServiceType::Yuey))
     {
-        showStatusMessage("yuey not reachable - check connection first", 4000);
+        showStatusMessage(model + " not reachable - check connection first", 4000);
         return;
     }
     if (isGenerating)
     {
-        showStatusMessage("yuey is already working on something", 3000);
+        showStatusMessage(model + " is already working on something", 3000);
         return;
     }
 
     saveYueyWorkingScore(abc);
     saveYueyScorePrompt(prompt);
+    if (aceMusic)
+    {
+        renderEditedAceMusicScore(abc);
+        return;
+    }
 
     // Rendering a score is a yuey job, so put the user where the progress and
     // the result are going to appear.
@@ -2873,7 +3194,45 @@ void Gary4juceAudioProcessorEditor::renderYueyScore(const juce::String& abc, boo
                    ActiveOp::YueyGenerate, "rendering the edited score");
 }
 
-void Gary4juceAudioProcessorEditor::recordYueyLastSeed(juce::DynamicObject* completedResponse)
+void Gary4juceAudioProcessorEditor::renderEditedAceMusicScore(const juce::String& abc)
+{
+    if (!aceMusicUI)
+        return;
+    // Put the user where the progress and the result are going to appear.
+    if (currentTab != ModelTab::Carey || !careyShowsAceMusic)
+    {
+        careyShowsAceMusic = true;
+        if (currentTab == ModelTab::Carey)
+        {
+            showCareySubTab(true);
+            resized();
+        }
+        else
+            switchToTab(ModelTab::Carey);
+    }
+
+    readAceMusicJob(YueyUI::SubTab::Create);
+    if (aceMusicJob.prompt.isEmpty())
+    {
+        showStatusMessage("add a style prompt to render this score", 4000);
+        return;
+    }
+    // At the score's own tempo, unlike a remix: it is what they edited.
+    const double seconds = measureAbcScore(abc).seconds;
+    if (seconds <= 0.0 || seconds > kAceMusicMaximumSeconds)
+    {
+        showStatusMessage("use a score with a tempo, a meter and complete bars, up to 10 minutes", 5000);
+        return;
+    }
+    auto payload = makeAceMusicPayload();
+    payload->setProperty("abc", abc);
+    setAceMusicLength(*payload, seconds);
+    submitSongJson("/generate", juce::JSON::toString(juce::var(payload.get())),
+                   ActiveOp::AceMusicGenerate, "rendering the edited score");
+}
+
+void Gary4juceAudioProcessorEditor::recordYueyLastSeed(juce::DynamicObject* completedResponse,
+                                                       bool aceMusic)
 {
     if (completedResponse == nullptr)
         return;
@@ -2889,6 +3248,12 @@ void Gary4juceAudioProcessorEditor::recordYueyLastSeed(juce::DynamicObject* comp
     if (text.isEmpty())
         return;
 
+    if (aceMusic)
+    {
+        if (aceMusicUI)
+            aceMusicUI->setLastSeed(text);
+        return;
+    }
     currentYueyLastSeed = text;
     if (yueyUI != nullptr)
         yueyUI->setLastSeed(text);

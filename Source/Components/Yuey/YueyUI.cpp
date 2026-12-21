@@ -3,6 +3,8 @@
 
 #include "YueyUI.h"
 
+#include "../Base/LyricsLanguages.h"
+
 #include <cmath>
 
 namespace
@@ -88,8 +90,11 @@ private:
 class LyricsPopoutContent final : public juce::Component
 {
 public:
+    // An empty language leaves the language menu out.
     LyricsPopoutContent(const juce::String& initialText,
-                        std::function<void(const juce::String&)> saved)
+                        const juce::String& hintText,
+                        const juce::String& language,
+                        std::function<void(const juce::String&, const juce::String&)> saved)
         : onSaved(std::move(saved))
     {
         styleLabel(title, "shared lyrics", 13.0f);
@@ -97,7 +102,7 @@ public:
         title.setColour(juce::Label::textColourId, Theme::Colors::TextPrimary);
         addAndMakeVisible(title);
 
-        styleLabel(hint, "shared with carey; SheetSage2 hears melody, not words");
+        styleLabel(hint, hintText);
         addAndMakeVisible(hint);
 
         editor.setMultiLine(true);
@@ -106,6 +111,16 @@ public:
         editor.setPlaceholderText("write the lyrics to retain or generate");
         editor.setText(initialText, juce::dontSendNotification);
         addAndMakeVisible(editor);
+
+        styleLabel(languageLabel, "language");
+        addChildComponent(languageLabel);
+        addChildComponent(languageComboBox);
+        if (language.isNotEmpty())
+        {
+            lyrics_languages::fill(languageComboBox, language);
+            languageLabel.setVisible(true);
+            languageComboBox.setVisible(true);
+        }
 
         cancelButton.setButtonText("cancel");
         cancelButton.onClick = [this]() { close(); };
@@ -116,7 +131,8 @@ public:
         saveButton.onClick = [this]()
         {
             if (onSaved)
-                onSaved(editor.getText());
+                onSaved(editor.getText(), languageComboBox.isVisible()
+                    ? lyrics_languages::selectedCode(languageComboBox) : juce::String());
             close();
         };
         addAndMakeVisible(saveButton);
@@ -133,6 +149,13 @@ public:
         buttons.removeFromRight(8);
         cancelButton.setBounds(buttons.removeFromRight(96));
         area.removeFromBottom(8);
+        if (languageComboBox.isVisible())
+        {
+            auto languageRow = area.removeFromBottom(26);
+            languageLabel.setBounds(languageRow.removeFromLeft(60));
+            languageComboBox.setBounds(languageRow.removeFromLeft(160));
+            area.removeFromBottom(6);
+        }
         editor.setBounds(area);
     }
 
@@ -143,17 +166,21 @@ private:
             dialog->exitModalState(0);
     }
 
-    std::function<void(const juce::String&)> onSaved;
+    std::function<void(const juce::String&, const juce::String&)> onSaved;
     juce::Label title;
     juce::Label hint;
     CustomTextEditor editor;
+    juce::Label languageLabel;
+    CustomComboBox languageComboBox;
     CustomButton cancelButton;
     CustomButton saveButton;
 };
 }
 
-YueyUI::YueyUI()
+YueyUI::YueyUI(Model modelIn)
+    : model(modelIn)
 {
+    const auto name = modelName();
     setLookAndFeel(&customLookAndFeel);
 
     contentComponent = std::make_unique<juce::Component>();
@@ -168,7 +195,8 @@ YueyUI::YueyUI()
     titleLabel.setFont(Theme::Fonts::HeaderLarge);
     titleLabel.setColour(juce::Label::textColourId, Theme::Colors::TextPrimary);
     titleLabel.setJustificationType(juce::Justification::centred);
-    addAndMakeVisible(titleLabel);
+    addChildComponent(titleLabel);
+    titleLabel.setVisible(!isAceMusic());
 
     createSubTabButton.setButtonText("create");
     createSubTabButton.onClick = [this]() { setCurrentSubTab(SubTab::Create); };
@@ -258,7 +286,7 @@ YueyUI::YueyUI()
 
     lyricsButton.setButtonText("lyrics");
     lyricsButton.setButtonStyle(CustomButton::ButtonStyle::Terry);
-    lyricsButton.setTooltip("edit lyrics shared with carey");
+    lyricsButton.setTooltip(isAceMusic() ? "edit lyrics shared with ACE-Step and yuey" : "edit lyrics shared with carey");
     lyricsButton.onClick = [this]() { openLyricsPopout(); };
     addToContent(lyricsButton);
 
@@ -275,11 +303,13 @@ YueyUI::YueyUI()
     };
     addToContent(instrumentalToggle);
 
-    letYueyPlanToggle.setButtonText("let yuey plan");
-    letYueyPlanToggle.setTooltip(
-        "yuey composes the score first. Musically freer, but it can take "
-        "anywhere from 40 seconds to over four minutes. Off, we write a score "
-        "from the tempo and key above and it renders straight away.");
+    letYueyPlanToggle.setButtonText("let " + name + " plan");
+    letYueyPlanToggle.setTooltip(isAceMusic()
+        ? "ACE Music composes the score first. Musically freer, but slower. "
+          "Off, we write a score from the tempo and key above and it renders straight away."
+        : "yuey composes the score first. Musically freer, but it can take "
+          "anywhere from 40 seconds to over four minutes. Off, we write a score "
+          "from the tempo and key above and it renders straight away.");
     letYueyPlanToggle.onClick = [this]()
     {
         createLetYueyPlan = letYueyPlanToggle.getToggleState();
@@ -296,7 +326,13 @@ YueyUI::YueyUI()
     addAndMakeVisible(planningLabel);
     // "none" sends no score and no plan, so the model writes freely, as the
     // sa3 and carey tabs leave the key out of the prompt with "none".
-    populateKeyMenus(keyRootComboBox, keyModeComboBox);
+    keyRootComboBox.addItem("none", 1);
+    const juce::StringArray roots { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    for (int i = 0; i < roots.size(); ++i) keyRootComboBox.addItem(roots[i], i + 2);
+    keyRootComboBox.setSelectedId(2, juce::dontSendNotification);
+    keyModeComboBox.addItem("major", 1);
+    keyModeComboBox.addItem("minor", 2);
+    keyModeComboBox.setSelectedId(1, juce::dontSendNotification);
     const juce::StringArray meters { "4/4", "3/4", "6/8", "12/8", "5/4", "7/8" };
     for (int i = 0; i < meters.size(); ++i) meterComboBox.addItem(meters[i], i + 1);
     meterComboBox.setSelectedId(1, juce::dontSendNotification);
@@ -308,7 +344,8 @@ YueyUI::YueyUI()
     keyRootComboBox.onChange = [this]()
     {
         // With no key there is no major or minor to choose, so "none" hides
-        // the mode menu.
+        // the mode menu. It also lets ACE Music choose the length.
+        updateLengthState();
         resized();
         if (onPlanningChanged) onPlanningChanged();
     };
@@ -330,7 +367,7 @@ YueyUI::YueyUI()
 
     styleLabel(lengthLabel, "song length");
     addToContent(lengthLabel);
-    naturalLengthButton.setButtonText("let yuey choose");
+    naturalLengthButton.setButtonText("let " + name + " choose");
     naturalLengthButton.onClick = [this]() { selectCreateLength(false, true); };
     addToContent(naturalLengthButton);
     fixedLengthButton.setButtonText("choose bars");
@@ -340,8 +377,9 @@ YueyUI::YueyUI()
     const int barValues[] = { 4, 8, 16, 24, 32, 64 };
     for (int i = 0; i < 6; ++i)
     {
+        // "add bars" beside it already says these are added.
         createBarsComboBox.addItem(juce::String(barValues[i]) + " bars", barValues[i]);
-        continueBarsComboBox.addItem("add " + juce::String(barValues[i]) + " bars", barValues[i]);
+        continueBarsComboBox.addItem(juce::String(barValues[i]) + " bars", barValues[i]);
     }
     createBarsComboBox.setSelectedId(16, juce::dontSendNotification);
     continueBarsComboBox.setSelectedId(8, juce::dontSendNotification);
@@ -423,11 +461,15 @@ YueyUI::YueyUI()
     styleLabel(continuationMethodLabel, "continuation method");
     addToContent(continuationMethodLabel);
     scoreContinuationButton.setButtonText("score continuation");
-    scoreContinuationButton.setTooltip("transcribe the score, then render a fresh continuation without a real-audio codec round trip");
+    scoreContinuationButton.setTooltip(isAceMusic()
+        ? "transcribe the score, extend it, then render all of it as a new performance"
+        : "transcribe the score, then render a fresh continuation without a real-audio codec round trip");
     scoreContinuationButton.onClick = [this]() { setContinuationMethod(ContinuationMethod::Score); };
     addToContent(scoreContinuationButton);
     audioContinuationButton.setButtonText("audio continuation");
-    audioContinuationButton.setTooltip("carry semantic audio forward for stronger continuity; the complete result is reconstructed and may lose fidelity");
+    audioContinuationButton.setTooltip(isAceMusic()
+        ? "keep the source audio and append new audio to it; the source can be up to 40 seconds"
+        : "carry semantic audio forward for stronger continuity; the complete result is reconstructed and may lose fidelity");
     audioContinuationButton.onClick = [this]() { setContinuationMethod(ContinuationMethod::Audio); };
     addToContent(audioContinuationButton);
 
@@ -447,7 +489,7 @@ YueyUI::YueyUI()
 
     styleLabel(continueLengthLabel, "continuation length");
     addToContent(continueLengthLabel);
-    continueNaturalButton.setButtonText("let yuey choose");
+    continueNaturalButton.setButtonText("let " + name + " choose");
     continueNaturalButton.onClick = [this]() { selectContinueLength(false, true); };
     addToContent(continueNaturalButton);
     continueFixedButton.setButtonText("add bars");
@@ -488,6 +530,7 @@ YueyUI::YueyUI()
         if (onLoraChanged) onLoraChanged();
     };
     addToContent(useLoraToggle);
+    useLoraToggle.setVisible(!isAceMusic());
 
     styleLabel(loraLabel, "lora");
     addToContent(loraLabel);
@@ -534,7 +577,7 @@ YueyUI::YueyUI()
 
     seedEditor.setMultiLine(false);
     seedEditor.setTextToShowWhenEmpty("random", juce::Colour(0xff666666));
-    seedEditor.setTooltip("seed for repeating a yuey take");
+    seedEditor.setTooltip("seed for repeating a take");
     seedEditor.setInputRestrictions(20, "0123456789");
     seedEditor.setEnabled(false);
     seedEditor.setAlpha(0.45f);
@@ -555,6 +598,7 @@ YueyUI::YueyUI()
         if (onSamplingChanged) onSamplingChanged();
     };
     addToContent(advancedToggle);
+    advancedToggle.setVisible(!isAceMusic());
 
     styleLabel(samplingProfileLabel, "profile");
     addToContent(samplingProfileLabel);
@@ -652,9 +696,12 @@ int YueyUI::getPreferredHeight(int width)
 void YueyUI::resized()
 {
     auto chrome = getLocalBounds().reduced(8, 4);
-    titleBounds = chrome.removeFromTop(24);
-    titleLabel.setBounds(titleBounds);
-    chrome.removeFromTop(4);
+    if (!isAceMusic())
+    {
+        auto titleRow = chrome.removeFromTop(kTitleHeight);
+        titleBounds = titleRow.removeFromTop(24);
+        titleLabel.setBounds(titleBounds);
+    }
 
     auto tabs = chrome.removeFromTop(28);
     const int tabWidth = tabs.getWidth() / 3;
@@ -671,14 +718,18 @@ void YueyUI::resized()
     planningLabel.setVisible(showPlanning);
     keyRootComboBox.setVisible(showPlanning);
     keyModeComboBox.setVisible(showPlanning && !isKeyNone());
-    meterComboBox.setVisible(showPlanning);
+    // New bars on the end of ACE Music's audio are seconds to the server, so
+    // their tempo and meter are ours to say. yuey counts them itself.
+    const bool sourceTempo = continuesAudio();
+    const bool countsBars = isAceMusic() && sourceTempo && continueFixedBars;
+    meterComboBox.setVisible(showPlanning || countsBars);
     bpmControl.setVisible(isStandalone);
     hostBpmLabel.setVisible(!isStandalone);
     tempoLabel.setVisible(!showPlanning);
-    const bool sourceTempo = currentSubTab == SubTab::Continue
-        && continuationMethod == ContinuationMethod::Audio && !midiActive();
-    bpmControl.setEnabled(!sourceTempo);
-    bpmControl.setTooltip(sourceTempo
+    bpmControl.setEnabled(!sourceTempo || countsBars);
+    bpmControl.setTooltip(countsBars
+        ? "the source's tempo; it sets how long the added bars last"
+        : sourceTempo
         ? "audio continuation follows the source audio's tempo"
         : "render tempo; drag up/down or use the wheel; double-click to type bpm");
     auto& tempoDisplay = isStandalone ? static_cast<juce::Component&>(bpmControl)
@@ -699,6 +750,8 @@ void YueyUI::resized()
         auto tempoRow = chrome.removeFromTop(30);
         tempoLabel.setBounds(tempoRow.removeFromLeft(48));
         tempoDisplay.setBounds(tempoRow.removeFromLeft(90).reduced(2));
+        if (countsBars)
+            meterComboBox.setBounds(tempoRow.removeFromLeft(90).reduced(2));
         chrome.removeFromTop(5);
     }
 
@@ -732,6 +785,10 @@ int YueyUI::layoutContent(int width)
     const bool continueTab = currentSubTab == SubTab::Continue;
     const bool scoreContinuation = continueTab && continuationMethod == ContinuationMethod::Score;
     const bool midi = midiActive();
+    // Sized to their words, so the bar count beside them has room for its own in
+    // the compact editor, where a scrollbar takes some of the row.
+    const int naturalButtonWidth = isAceMusic() ? 132 : 128;
+    const int fixedButtonWidth = 84;
     // Rows claim their own height; the unused bottom is never part of the viewport.
     auto area = juce::Rectangle<int>(0, 0, width, 1200).reduced(8, 4);
     promptLabel.setBounds(area.removeFromTop(16));
@@ -752,11 +809,13 @@ int YueyUI::layoutContent(int width)
 
     area.removeFromTop(4);
     auto vocalRow = area.removeFromTop(28);
-    lyricsButton.setBounds(vocalRow.removeFromLeft(64).withHeight(24).withY(vocalRow.getY() + 2));
+    // Packed so "let ACE Music plan" keeps its full width beside a scrollbar in the compact editor.
+    lyricsButton.setBounds(vocalRow.removeFromLeft(56).withHeight(24).withY(vocalRow.getY() + 2));
     vocalRow.removeFromLeft(4);
-    instrumentalToggle.setBounds(vocalRow.removeFromLeft(135).reduced(4, 0));
+    instrumentalToggle.setBounds(vocalRow.removeFromLeft(109));
+    vocalRow.removeFromLeft(4);
     if (currentSubTab == SubTab::Create)
-        letYueyPlanToggle.setBounds(vocalRow.removeFromLeft(140).reduced(4, 0));
+        letYueyPlanToggle.setBounds(vocalRow.removeFromLeft(isAceMusic() ? 160 : 132));
     area.removeFromTop(4);
 
     if (currentSubTab == SubTab::Create)
@@ -767,10 +826,10 @@ int YueyUI::layoutContent(int width)
         // always a bar count. There is no choice to lay out, so the pair of
         // buttons goes and the combo takes their place rather than sitting
         // out to the right of a gap.
-        if (createLetYueyPlan)
+        if (createLengthIsAChoice())
         {
-            naturalLengthButton.setBounds(lengthRow.removeFromLeft(128).reduced(2));
-            fixedLengthButton.setBounds(lengthRow.removeFromLeft(100).reduced(2));
+            naturalLengthButton.setBounds(lengthRow.removeFromLeft(naturalButtonWidth).reduced(2));
+            fixedLengthButton.setBounds(lengthRow.removeFromLeft(fixedButtonWidth).reduced(2));
             createBarsComboBox.setBounds(lengthRow.reduced(2));
         }
         else
@@ -813,7 +872,7 @@ int YueyUI::layoutContent(int width)
         // The instrumental adapter forces a full chord-annotated transcription,
         // so with it on there is nothing to choose and the row is only taking
         // up space.
-        if (!midi && (currentSubTab == SubTab::Remix || scoreContinuation) && !remixInstrumental)
+        if (!isAceMusic() && !midi && (currentSubTab == SubTab::Remix || scoreContinuation) && !remixInstrumental)
         // same rule as updateInstrumentalState; keep the two in step
         {
             area.removeFromTop(3);
@@ -825,14 +884,17 @@ int YueyUI::layoutContent(int width)
             area.removeFromTop(3);
             continueLengthLabel.setBounds(area.removeFromTop(16));
             auto lengthRow = area.removeFromTop(30);
-            continueNaturalButton.setBounds(lengthRow.removeFromLeft(128).reduced(2));
-            continueFixedButton.setBounds(lengthRow.removeFromLeft(88).reduced(2));
+            continueNaturalButton.setBounds(lengthRow.removeFromLeft(naturalButtonWidth).reduced(2));
+            continueFixedButton.setBounds(lengthRow.removeFromLeft(fixedButtonWidth).reduced(2));
             continueBarsComboBox.setBounds(lengthRow.reduced(2));
         }
     }
 
-    area.removeFromTop(6);
-    useLoraToggle.setBounds(area.removeFromTop(28).removeFromLeft(92));
+    if (!isAceMusic())
+    {
+        area.removeFromTop(6);
+        useLoraToggle.setBounds(area.removeFromTop(28).removeFromLeft(92));
+    }
     if (loraApplies())
     {
         // The same rows carey shows under its toggle: a label column, then the control.
@@ -853,8 +915,11 @@ int YueyUI::layoutContent(int width)
     seedEditor.setBounds(seedRow.removeFromLeft(120).reduced(0, 2));
     lastSeedLabel.setBounds(seedRow.reduced(4, 0));
 
-    area.removeFromTop(4);
-    advancedToggle.setBounds(area.removeFromTop(26).removeFromLeft(120).reduced(0, 1));
+    if (!isAceMusic())
+    {
+        area.removeFromTop(4);
+        advancedToggle.setBounds(area.removeFromTop(26).removeFromLeft(120).reduced(0, 1));
+    }
     if (advancedOpen)
     {
         area.removeFromTop(2);
@@ -942,7 +1007,7 @@ void YueyUI::updateSubTabState()
     const bool remix = currentSubTab == SubTab::Remix;
     const bool continuing = currentSubTab == SubTab::Continue;
     // MIDI skips transcription: the score is the file.
-    const bool showTranscription = !midiActive()
+    const bool showTranscription = !isAceMusic() && !midiActive()
         && (remix || (continuing && continuationMethod == ContinuationMethod::Score));
     createSubTabButton.setButtonStyle(create ? CustomButton::ButtonStyle::Terry : CustomButton::ButtonStyle::Inactive);
     remixSubTabButton.setButtonStyle(remix ? CustomButton::ButtonStyle::Terry : CustomButton::ButtonStyle::Inactive);
@@ -986,25 +1051,13 @@ void YueyUI::updateSubTabState()
         ? CustomButton::ButtonStyle::Terry : CustomButton::ButtonStyle::Inactive);
     instrumentalToggle.setToggleState(create ? createInstrumental : remixInstrumental,
                                        juce::dontSendNotification);
-    actionButton.setButtonText(generating ? "working..."
-        : create ? "create with yuey"
+    actionButton.setButtonText(generating ? juce::String("working...")
+        : create ? "create with " + modelName()
         : midi ? (continuing ? "continue from midi" : "remix from midi")
         : continuing
             ? (continuationMethod == ContinuationMethod::Audio
                 ? "continue from audio" : "continue from score")
             : "transcribe + remix");
-    infoLabel.setText(create
-        ? "create plans a score before rendering audio"
-        : midi
-            ? (continuing
-                ? "your midi becomes the score; yuey extends it, then renders all of it fresh"
-                : "your midi becomes the score and is rendered as it is, with no transcription")
-        : remix
-            ? "remix transcribes the source score, then renders a new performance"
-            : continuationMethod == ContinuationMethod::Audio
-                ? "stronger continuity; reconstructs the source and may reduce fidelity"
-                : "default: transcribes and extends the score without codec loss",
-        juce::dontSendNotification);
     actionButton.setEnabled(!generating
         && (create ? canCreate : remix ? canRemix : canContinue));
     updateLengthState();
@@ -1107,8 +1160,32 @@ void YueyUI::setLoraStrength(double strength)
     loraStrengthSlider.setValue(juce::jlimit(0.0, 1.0, strength), juce::dontSendNotification);
 }
 
+void YueyUI::updateInfoLabel()
+{
+    const bool create = currentSubTab == SubTab::Create;
+    const bool remix = currentSubTab == SubTab::Remix;
+    const bool continuing = currentSubTab == SubTab::Continue;
+    const bool midi = midiActive();
+    infoLabel.setText(create
+        ? isAceMusic() && !createLetYueyPlan && isKeyNone()
+            ? juce::String("with no key and no plan, ACE Music writes freely from the prompt")
+            : juce::String("create plans a score before rendering audio")
+        : midi
+            ? (continuing
+                ? "your midi becomes the score; " + modelName() + " extends it, then renders all of it fresh"
+                : "your midi becomes the score and is rendered as it is, with no transcription")
+        : remix
+            ? "remix transcribes the source score, then renders a new performance"
+            : continuationMethod == ContinuationMethod::Audio
+                ? isAceMusic() ? "keeps the source audio and appends to it; no score comes back with it"
+                               : "stronger continuity; reconstructs the source and may reduce fidelity"
+                : "default: transcribes and extends the score without codec loss",
+        juce::dontSendNotification);
+}
+
 void YueyUI::updateLengthState()
 {
+    updateInfoLabel();
     naturalLengthButton.setButtonStyle(!createFixedBars ? CustomButton::ButtonStyle::Terry : CustomButton::ButtonStyle::Inactive);
     fixedLengthButton.setButtonStyle(createFixedBars ? CustomButton::ButtonStyle::Terry : CustomButton::ButtonStyle::Inactive);
 
@@ -1118,10 +1195,10 @@ void YueyUI::updateLengthState()
     // not happen. Their pick is left alone underneath, so turning planning back
     // on restores it.
     const bool creating = currentSubTab == SubTab::Create;
-    const bool lengthIsAChoice = creating && createLetYueyPlan;
+    const bool lengthIsAChoice = creating && createLengthIsAChoice();
     naturalLengthButton.setVisible(lengthIsAChoice);
     fixedLengthButton.setVisible(lengthIsAChoice);
-    createBarsComboBox.setVisible(creating && (!createLetYueyPlan || createFixedBars));
+    createBarsComboBox.setVisible(creating && !createsNaturalLength());
 
     continueNaturalButton.setButtonStyle(!continueFixedBars ? CustomButton::ButtonStyle::Terry : CustomButton::ButtonStyle::Inactive);
     continueFixedButton.setButtonStyle(continueFixedBars ? CustomButton::ButtonStyle::Terry : CustomButton::ButtonStyle::Inactive);
@@ -1166,7 +1243,8 @@ void YueyUI::updateInstrumentalState()
     // Matching the layout exactly: remix always transcribes, continue only when
     // it is continuing from a score. Anywhere else the row has no bounds, and a
     // visible component with stale bounds draws in the wrong place.
-    const bool transcribes = !midiActive()
+    // ACE Music always transcribes the whole score, so it has no such row.
+    const bool transcribes = !isAceMusic() && !midiActive()
         && (currentSubTab == SubTab::Remix
             || (currentSubTab == SubTab::Continue
                 && continuationMethod == ContinuationMethod::Score));
@@ -1285,6 +1363,7 @@ void YueyUI::setCreateLetYueyPlan(bool enabled)
 {
     createLetYueyPlan = enabled;
     letYueyPlanToggle.setToggleState(enabled, juce::dontSendNotification);
+    updateLengthState();
     updateAdvancedState();
 }
 
@@ -1437,7 +1516,9 @@ void YueyUI::setIsStandalone(bool standalone)
 
 juce::String YueyUI::getKey() const
 {
-    return selectedKey(keyRootComboBox, keyModeComboBox);
+    if (isKeyNone())
+        return "none";
+    return keyRootComboBox.getText().trim() + " " + keyModeComboBox.getText().trim().toLowerCase();
 }
 
 bool YueyUI::isKeyNone() const
@@ -1447,43 +1528,22 @@ bool YueyUI::isKeyNone() const
 
 void YueyUI::setKey(const juce::String& key)
 {
-    selectKey(keyRootComboBox, keyModeComboBox, key);
-}
-
-void YueyUI::populateKeyMenus(juce::ComboBox& rootMenu, juce::ComboBox& modeMenu)
-{
-    rootMenu.addItem("none", 1);
-    const juce::StringArray roots { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-    for (int i = 0; i < roots.size(); ++i)
-        rootMenu.addItem(roots[i], i + 2);
-    rootMenu.setSelectedId(2, juce::dontSendNotification);
-    modeMenu.addItem("major", 1);
-    modeMenu.addItem("minor", 2);
-    modeMenu.setSelectedId(1, juce::dontSendNotification);
-}
-
-juce::String YueyUI::selectedKey(const juce::ComboBox& rootMenu, const juce::ComboBox& modeMenu)
-{
-    return rootMenu.getSelectedId() == 1 ? juce::String("none")
-                                      : rootMenu.getText().trim() + " " + modeMenu.getText().trim().toLowerCase();
-}
-
-void YueyUI::selectKey(juce::ComboBox& rootMenu, juce::ComboBox& modeMenu, const juce::String& key)
-{
     const auto clean = key.trim();
     const bool minor = clean.endsWithIgnoreCase("minor") || clean.endsWith("m");
     if (clean.equalsIgnoreCase("none"))
     {
-        rootMenu.setSelectedId(1, juce::dontSendNotification);
+        keyRootComboBox.setSelectedId(1, juce::dontSendNotification);
+        updateLengthState();
         return;
     }
     auto root = clean.upToFirstOccurrenceOf(" ", false, false).trim();
     if (root.length() > 1 && root.endsWith("m")) root = root.dropLastCharacters(1);
     const int wanted = yueyRootPitchClass(root);
-    for (int i = 0; i < rootMenu.getNumItems(); ++i)
-        if (yueyRootPitchClass(rootMenu.getItemText(i)) == wanted && wanted >= 0)
-            rootMenu.setSelectedItemIndex(i, juce::dontSendNotification);
-    modeMenu.setSelectedId(minor ? 2 : 1, juce::dontSendNotification);
+    for (int i = 0; i < keyRootComboBox.getNumItems(); ++i)
+        if (yueyRootPitchClass(keyRootComboBox.getItemText(i)) == wanted && wanted >= 0)
+            keyRootComboBox.setSelectedItemIndex(i, juce::dontSendNotification);
+    keyModeComboBox.setSelectedId(minor ? 2 : 1, juce::dontSendNotification);
+    updateLengthState();
 }
 
 juce::String YueyUI::getMeter() const
@@ -1642,7 +1702,7 @@ void YueyUI::openPromptPopout(PromptTarget target)
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned(content);
     options.content->setSize(560, 300);
-    options.dialogTitle = "yuey prompt";
+    options.dialogTitle = modelName() + " prompt";
     options.dialogBackgroundColour = juce::Colour(0xff1e1e1e);
     options.escapeKeyTriggersCloseButton = true;
     options.useNativeTitleBar = true;
@@ -1659,12 +1719,18 @@ void YueyUI::openPromptPopout(PromptTarget target)
 void YueyUI::openLyricsPopout()
 {
     juce::Component::SafePointer<YueyUI> safeThis(this);
-    auto* content = new LyricsPopoutContent(lyricsText, [safeThis](const juce::String& text)
+    auto* content = new LyricsPopoutContent(lyricsText,
+        isAceMusic() ? "shared with ACE-Step and yuey" : "shared with carey; SheetSage2 hears melody, not words",
+        isAceMusic() ? lyricsLanguage : juce::String(),
+        [safeThis](const juce::String& text, const juce::String& language)
     {
         if (safeThis == nullptr) return;
         safeThis->lyricsText = text;
         safeThis->updateLyricsButton();
         if (safeThis->onLyricsChanged) safeThis->onLyricsChanged(text);
+        if (language.isEmpty()) return;
+        safeThis->lyricsLanguage = language;
+        if (safeThis->onLyricsLanguageChanged) safeThis->onLyricsLanguageChanged(language);
     });
 
     juce::DialogWindow::LaunchOptions options;
@@ -1706,8 +1772,8 @@ void YueyUI::setNaturalLengthCeiling(double seconds)
         return juce::String(whole / 60) + ":" + juce::String(whole % 60).paddedLeft('0', 2);
     };
 
-    juce::String createTip = "yuey picks the form and the length";
-    juce::String continueTip = "yuey picks how far to carry the source";
+    juce::String createTip = modelName() + " picks the form and the length";
+    juce::String continueTip = modelName() + " picks how far to carry the source";
 
     if (seconds > 0.0)
     {
@@ -1716,7 +1782,9 @@ void YueyUI::setNaturalLengthCeiling(double seconds)
         createTip += ", up to " + clock(seconds) + " on this backend";
         // A continuation's length comes from the audio it extends, so the
         // create ceiling deliberately does not apply to it.
-        continueTip += "; a continuation isn't held to the " + clock(seconds) + " limit";
+        // ACE Music's holds the source and what it adds together.
+        continueTip += isAceMusic() ? ", up to " + clock(seconds) + " in all"
+                                    : "; a continuation isn't held to the " + clock(seconds) + " limit";
     }
     else if (seconds == 0.0)
     {

@@ -55,8 +55,7 @@ juce::String Gary4juceAudioProcessorEditor::serializePersistentState() const
     state->setProperty("jerrySubTab", static_cast<int>(jerrySubTab));
     state->setProperty("dariusSubTab", static_cast<int>(dariusSubTab));
     state->setProperty("careyShowsAceMusic", careyShowsAceMusic);
-    if (aceMusicUI)
-        state->setProperty("aceMusic", aceMusicUI->saveState());
+    state->setProperty("aceMusic", saveAceMusicState());
     state->setProperty("inputSourceFile", lastDraggedAudioFile.getFullPathName());
     state->setProperty("standaloneBpm", currentStandaloneBpm);
 
@@ -304,12 +303,7 @@ void Gary4juceAudioProcessorEditor::restorePersistentState(const juce::String& j
         readInt("dariusSubTab", static_cast<int>(DariusSubTab::MRT3))));
     careyShowsAceMusic = readBool("careyShowsAceMusic", false);
     if (has("aceMusic"))
-    {
-        if (aceMusicUI)
-            aceMusicUI->restoreState(get("aceMusic"));
-        else
-            pendingAceMusicState = get("aceMusic");
-    }
+        restoreAceMusicState(get("aceMusic"));
     const auto inputSourcePath = readString("inputSourceFile", {});
     if (inputSourcePath.isNotEmpty())
         lastDraggedAudioFile = juce::File(inputSourcePath);
@@ -720,10 +714,13 @@ void Gary4juceAudioProcessorEditor::applyProcessorStateToEditor()
         careyUI->setArrangeTrimToInputEnabled(currentCareyArrangeTrimToInputEnabled);
         careyUI->setLastSeed(currentCareyLastSeed);
         careyUI->setSeedState(currentCareyUseSeed, currentCareySeedText);
-        careyUI->setLyricsText(currentCareyLyrics);
-        careyUI->setLyricsLanguage(currentCareyLanguage);
+        setSharedLyrics(currentCareyLyrics);
+        setSharedLyricsLanguage(currentCareyLanguage);
         syncCareyLoraUi();
     }
+
+    if (aceMusicUI != nullptr)
+        aceMusicUI->setAudioSourceRecording(transformRecording);
 
     if (yueyUI != nullptr)
     {
@@ -951,7 +948,6 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
     sa3HelpButton("sa3 help", juce::DrawableButton::ImageFitted),
     terryHelpButton("terry help", juce::DrawableButton::ImageFitted),
     dariusHelpButton("darius help", juce::DrawableButton::ImageFitted),
-    careyHelpButton("carey help", juce::DrawableButton::ImageFitted),
     yueyHelpButton("yuey help", juce::DrawableButton::ImageFitted),
     foundationHelpButton("foundation help", juce::DrawableButton::ImageFitted),
     uploadButton("Upload", juce::DrawableButton::ImageFitted)
@@ -1021,6 +1017,7 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
         updateAllGenerationButtonStates();
         resized();
         repaint();
+        persistEditorState();
     };
     careySubTabMusic.onClick = [this]
     {
@@ -1029,6 +1026,7 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
         updateAllGenerationButtonStates();
         resized();
         repaint();
+        persistEditorState();
     };
     addChildComponent(careySubTabStep);
     addChildComponent(careySubTabMusic);
@@ -1581,12 +1579,7 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
     // ========== CAREY UI ==========
     careyUI = std::make_unique<CareyUI>();
     addAndMakeVisible(*careyUI);
-    aceMusicUI = std::make_unique<AceMusicUI>();
-    aceMusicUI->restoreState(pendingAceMusicState);
-    pendingAceMusicState = juce::var();
-    aceMusicUI->onGenerate = [this] { generateAceMusic(); };
-    aceMusicUI->onStateChanged = [this] { persistEditorState(); };
-    addChildComponent(*aceMusicUI);
+    setupAceMusicUI();
 
     careyUI->onSubTabChanged = [this](CareyUI::SubTab tab)
     {
@@ -1628,13 +1621,8 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
     };
     careyUI->onLoopAssistChanged = [this](bool enabled) { currentCareyLoopAssistEnabled = enabled; };
     careyUI->onTrimToInputChanged = [this](bool enabled) { currentCareyTrimToInputEnabled = enabled; };
-    careyUI->onLyricsChanged = [this](const juce::String& text)
-    {
-        currentCareyLyrics = text;
-        audioProcessor.setCareyLyrics(text);
-        if (yueyUI) yueyUI->setLyricsText(text);
-    };
-    careyUI->onLyricsLanguageChanged = [this](const juce::String& lang) { currentCareyLanguage = lang; audioProcessor.setCareyLanguage(lang); };
+    careyUI->onLyricsChanged = [this](const juce::String& text) { setSharedLyrics(text); };
+    careyUI->onLyricsLanguageChanged = [this](const juce::String& lang) { setSharedLyricsLanguage(lang); };
     careyUI->onGenerate = [this]() { sendToCarey(); };
 
     careyUI->onExtractTrackChanged = [this](const juce::String& track) { currentCareyExtractTrackName = track.trim().toLowerCase(); };
@@ -1805,8 +1793,8 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
     currentCareyLyrics = audioProcessor.getCareyLyrics();
     currentCareyLanguage = audioProcessor.getCareyLanguage();
     DBG("[carey] *** RESTORING SHARED LYRICS: '" + currentCareyLyrics.substring(0, 50) + "' lang=" + currentCareyLanguage + " ***");
-    careyUI->setLyricsText(currentCareyLyrics);  // This updates all 3 tab buttons
-    careyUI->setLyricsLanguage(currentCareyLanguage);
+    setSharedLyrics(currentCareyLyrics);
+    setSharedLyricsLanguage(currentCareyLanguage);
 
     updateCareyTabAvailability();
 
@@ -1841,9 +1829,7 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
     };
     yueyUI->onLyricsChanged = [this](const juce::String& text)
     {
-        currentCareyLyrics = text;
-        audioProcessor.setCareyLyrics(text);
-        if (careyUI) careyUI->setLyricsText(text);
+        setSharedLyrics(text);
     };
     yueyUI->onAudioSourceChanged = [this](bool useRecording)
     {
@@ -2177,17 +2163,15 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
         showStatusMessage("drag midi into your daw to drop every lane", 3000);
     };
     installYueyMidiDrag();
-    yueyMidiButton.setVisible(false);
     yueyMidiButton.setColour(juce::DrawableButton::backgroundColourId, juce::Colours::transparentBlack);
     yueyMidiButton.setColour(juce::DrawableButton::backgroundOnColourId, juce::Colours::orange.withAlpha(0.3f));
-    addAndMakeVisible(yueyMidiButton);
+    addChildComponent(yueyMidiButton);  // shown once there is a score
 
     yueyScoreButton.setTooltip("read and edit the abc score yuey rendered, then render it again");
     yueyScoreButton.onClick = [this]() { openYueyScoreEditor(); };
-    yueyScoreButton.setVisible(false);
     yueyScoreButton.setColour(juce::DrawableButton::backgroundColourId, juce::Colours::transparentBlack);
     yueyScoreButton.setColour(juce::DrawableButton::backgroundOnColourId, juce::Colours::orange.withAlpha(0.3f));
-    addAndMakeVisible(yueyScoreButton);
+    addChildComponent(yueyScoreButton);
 
     stemsButton.setTooltip("separate this output into stems");
     stemsButton.onClick = [this]() { stemsHandleClicked(false); };
@@ -2317,14 +2301,6 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
             juce::URL("https://huggingface.co/spaces/thecollabagepatch/magenta-retry").launchInDefaultBrowser();
         };
         addAndMakeVisible(dariusHelpButton);
-
-        // carey help button
-        careyHelpButton.setImages(helpIcon.get());
-        careyHelpButton.setTooltip("learn more about ace-step");
-        careyHelpButton.onClick = [this]() {
-            juce::URL("https://github.com/betweentwomidnights/ace-lego").launchInDefaultBrowser();
-        };
-        addAndMakeVisible(careyHelpButton);
 
         yueyHelpButton.setImages(helpIcon.get());
         yueyHelpButton.setTooltip("learn more about yuey.cpp and YuE2");
@@ -2741,7 +2717,6 @@ void Gary4juceAudioProcessorEditor::switchToTab(ModelTab tab)
         foundationHelpButton.setVisible(showJerry && jerrySubTab == JerrySubTab::Foundation);
         terryHelpButton.setVisible(showTerry);
         dariusHelpButton.setVisible(showDarius);
-        careyHelpButton.setVisible(showCarey && !careyShowsAceMusic);
         yueyHelpButton.setVisible(showYuey);
     }
 
@@ -2799,11 +2774,6 @@ void Gary4juceAudioProcessorEditor::updateAllGenerationButtonStates()
 
     updateTerryEnablementSnapshot();
     updateCareyEnablementSnapshot();
-    if (aceMusicUI)
-    {
-        aceMusicUI->setGenerationAvailable(isServiceReachable(ServiceType::AceMusic), isGenerating);
-        aceMusicUI->setAudioSourceAvailability(savedSamples > 0, hasOutputAudio);
-    }
     updateYueyEnablementSnapshot();
     updateFoundationEnablementSnapshot();
     updateSA3EnablementSnapshot();
@@ -2888,15 +2858,16 @@ void Gary4juceAudioProcessorEditor::timerCallback()
     if (sa3UI && !juce::JUCEApplicationBase::isStandaloneApp())
         sa3UI->setBpm(currentBPM);
 
-    if (aceMusicUI)
-        aceMusicUI->setHostBpm(currentBPM);
-
     if (yueyUI && !juce::JUCEApplicationBase::isStandaloneApp() && currentBPM > 0.0)
     {
         yueyUI->setBpm(currentBPM);
+        if (aceMusicUI)
+            aceMusicUI->setBpm(currentBPM);
         // setBpm is deliberately silent. Rebuild summaries only when the score's
         // effective tempo changes, including changes while another tab is open.
-        if (currentYueyMidiSelected && yueyMidiSummaryBpm != effectiveYueyBpm())
+        const bool midiShown = currentYueyMidiSelected
+            || (aceMusicUI && aceMusicUI->getMidiSourceSelected());
+        if (midiShown && yueyMidiSummaryBpm != effectiveYueyBpm())
             refreshYueyMidi();
     }
 
@@ -2948,7 +2919,7 @@ void Gary4juceAudioProcessorEditor::timerCallback()
     {
         updateSmoothProgress();
     }
-    else if (isGenerating && getActiveOp() == ActiveOp::AceMusicGenerate
+    else if (isGenerating && isAceMusicOp(getActiveOp())
              && (isCurrentlyQueued || !aceMusicHasProgress))
     {
         repaint();
@@ -3496,7 +3467,7 @@ void Gary4juceAudioProcessorEditor::pollForResults()
             return juce::URL(getServiceUrl(ServiceType::Foundation, "/poll_status/" + sessionId));
         if (activeOperation == ActiveOp::CareyGenerate)
             return juce::URL(getServiceUrl(ServiceType::Carey, "/poll_status/" + sessionId));
-        if (activeOperation == ActiveOp::AceMusicGenerate)
+        if (isAceMusicOp(activeOperation))
             return juce::URL(getServiceUrl(ServiceType::AceMusic, "/poll_status/" + sessionId));
         if (activeOperation == ActiveOp::YueyGenerate
             || activeOperation == ActiveOp::YueyRemix
@@ -3870,7 +3841,7 @@ void Gary4juceAudioProcessorEditor::handlePollingResponse(const juce::String& re
                 // Get real progress from server
                 int serverProgress = responseObj->getProperty("progress");
                 serverProgress = juce::jlimit(0, 100, serverProgress);
-                const bool aceMusic = getActiveOp() == ActiveOp::AceMusicGenerate;
+                const bool aceMusic = isAceMusicOp(getActiveOp());
                 if (aceMusic)
                     aceMusicHasProgress = serverProgress > 0;
 
@@ -3982,7 +3953,8 @@ void Gary4juceAudioProcessorEditor::handlePollingResponse(const juce::String& re
                 }
                 else if (aceMusic)
                 {
-                    showStatusMessage(aceMusicHasProgress ? "processing " + juce::String(serverProgress) + "%" : "processing...", 5000);
+                    showStatusMessage(currentOperationVerb()
+                        + (aceMusicHasProgress ? ": " + juce::String(serverProgress) + "%" : juce::String("...")), 5000);
                     repaint();
                 }
                 else if (serverProgress > 0 || queueStatus == "ready")
@@ -4040,6 +4012,17 @@ void Gary4juceAudioProcessorEditor::handlePollingResponse(const juce::String& re
                 return;
             }
 
+            if ((activeOperation == ActiveOp::AceMusicScoreTranscribe || activeOperation == ActiveOp::AceMusicRemixTranscribe)
+                && status == "completed")
+            {
+                const auto abc = responseObj->getProperty("abc").toString();
+                stopPolling();
+                isCurrentlyQueued = false;
+                audioProcessor.clearCurrentSessionId();
+                renderAceMusicScore(abc, activeOperation == ActiveOp::AceMusicScoreTranscribe);
+                return;
+            }
+
             withinWarmup = false; // completed/terminal statuses should clear warmup
 
             DBG("=== POLLING RESPONSE ANALYSIS ===");
@@ -4084,8 +4067,12 @@ void Gary4juceAudioProcessorEditor::handlePollingResponse(const juce::String& re
                         && static_cast<double>(renderMeta->getProperty("max_duration"))
                             > static_cast<double>(renderMeta->getProperty("target_duration"))
                         && renderMeta->getProperty("finish_reason").toString() == "duration_limit";
-                    showStatusMessage(activeOperation == ActiveOp::AceMusicGenerate
-                                      ? (aceMusicLengthLimit ? "ACE Music reached the length limit" : "ACE Music generation complete!")
+                    const bool isAceMusic = isAceMusicOp(activeOperation);
+                    showStatusMessage(isAceMusic
+                                      ? (aceMusicLengthLimit ? "ACE Music reached the length limit"
+                                         : activeOperation == ActiveOp::AceMusicContinue ? "ACE Music continuation complete!"
+                                         : activeOperation == ActiveOp::AceMusicRemix ? "ACE Music remix complete!"
+                                                                                      : "ACE Music song complete!")
                                       : isYueyOp ? (activeOperation == ActiveOp::YueyContinue
                                                     ? "yuey continuation complete!"
                                                     : activeOperation == ActiveOp::YueyRemix
@@ -4096,8 +4083,16 @@ void Gary4juceAudioProcessorEditor::handlePollingResponse(const juce::String& re
                     audioProcessor.setUndoTransformAvailable(false);
                     audioProcessor.setRetryAvailable(true);
                     const bool savedOutput = saveGeneratedAudio(audioData, responseVar);
-                    if (savedOutput && activeOperation == ActiveOp::AceMusicGenerate && aceMusicUI)
-                        aceMusicUI->setRenderedScore(responseObj->getProperty("abc").toString());
+                    if (isAceMusic && savedOutput)
+                    {
+                        attachYueyScore(responseObj,
+                            activeOperation == ActiveOp::AceMusicRemix ? "remix"
+                            : activeOperation == ActiveOp::AceMusicContinue ? "continue"
+                            : "generate", true);
+                        applyAceMusicPlanMetadata(responseObj->getProperty("abc").toString());
+                        recordYueyLastSeed(responseObj, true);
+                        persistEditorState();
+                    }
                     if (isYueyOp && savedOutput)
                     {
                         reportYueyWarnings(responseObj);
@@ -6246,6 +6241,81 @@ void Gary4juceAudioProcessorEditor::updateDariusModelControlsEnabled()
     dariusUI->setSelectedCheckpointStep(dariusSelectedStepStr);
 }
 
+void Gary4juceAudioProcessorEditor::setupAceMusicUI()
+{
+    aceMusicUI = std::make_unique<YueyUI>(YueyUI::Model::AceMusic);
+    auto& ui = *aceMusicUI;
+    ui.setIsStandalone(juce::JUCEApplicationBase::isStandaloneApp());
+    if (!juce::JUCEApplicationBase::isStandaloneApp() && audioProcessor.getCurrentBPM() > 0.0)
+        ui.setBpm(audioProcessor.getCurrentBPM());
+    ui.setAudioSourceRecording(transformRecording);
+    restoreAceMusicState(pendingAceMusicState);
+    pendingAceMusicState = juce::var();
+    addChildComponent(ui);
+
+    ui.onLayoutHeightChanged = [this]()
+    {
+        if (currentTab == ModelTab::Carey && careyShowsAceMusic && usingWideLayout())
+        {
+            resized();
+            repaint();
+        }
+    };
+    ui.onSubTabChanged = [this](YueyUI::SubTab)
+    {
+        updateAceMusicEnablementSnapshot();
+        persistEditorState();
+    };
+    ui.onContinuationMethodChanged = [this](YueyUI::ContinuationMethod) { persistEditorState(); };
+    ui.onPromptChanged = [this](YueyUI::SubTab, const juce::String& text) { setAceMusicPrompt(text); };
+    ui.onLyricsChanged = [this](const juce::String& text) { setSharedLyrics(text); };
+    ui.onLyricsLanguageChanged = [this](const juce::String& code) { setSharedLyricsLanguage(code); };
+    ui.onAudioSourceChanged = [this](bool useRecording) { setTerryAudioSource(useRecording); };
+    ui.onPlanningChanged = [this]()
+    {
+        // The tempo and meter the midi score is written at may have just changed.
+        if (aceMusicUI->getMidiSourceSelected())
+            refreshYueyMidi();
+        persistEditorState();
+    };
+    ui.onMidiSourceChanged = [this](bool)
+    {
+        refreshYueyMidi();
+        persistEditorState();
+    };
+    ui.onMidiFile = [this](YueyUI::MidiLane lane, const juce::File& file) { loadYueyMidiFile(lane, file); };
+    ui.onMidiCleared = [this](YueyUI::MidiLane lane) { clearYueyMidi(lane); };
+    ui.onDice = [this](YueyUI::SubTab)
+    {
+        setAceMusicPrompt(pickAceMusicDicePrompt(aceMusicUI->getCreatePrompt()));
+        persistEditorState();
+    };
+    ui.onCreate = [this]() { sendToAceMusic(); };
+    ui.onRemix = [this]() { sendToAceMusic(); };
+    ui.onContinue = [this]() { sendToAceMusic(); };
+}
+
+void Gary4juceAudioProcessorEditor::setSharedLyrics(const juce::String& text)
+{
+    currentCareyLyrics = text;
+    audioProcessor.setCareyLyrics(text);
+    if (careyUI)
+        careyUI->setLyricsText(text);
+    for (auto* ui : { yueyUI.get(), aceMusicUI.get() })
+        if (ui != nullptr)
+            ui->setLyricsText(text);
+}
+
+void Gary4juceAudioProcessorEditor::setSharedLyricsLanguage(const juce::String& code)
+{
+    currentCareyLanguage = code;
+    audioProcessor.setCareyLanguage(code);
+    if (careyUI)
+        careyUI->setLyricsLanguage(code);
+    if (aceMusicUI)
+        aceMusicUI->setLyricsLanguage(code);
+}
+
 void Gary4juceAudioProcessorEditor::showCareySubTab(bool showCarey)
 {
     careySubTabStep.setVisible(showCarey);
@@ -6257,8 +6327,7 @@ void Gary4juceAudioProcessorEditor::showCareySubTab(bool showCarey)
     if (careyUI)
         careyUI->setVisibleForTab(showCarey && !careyShowsAceMusic);
     if (aceMusicUI)
-        aceMusicUI->setVisible(showCarey && careyShowsAceMusic);
-    careyHelpButton.setVisible(helpIcon && showCarey && !careyShowsAceMusic);
+        aceMusicUI->setVisibleForTab(showCarey && careyShowsAceMusic);
 }
 
 void Gary4juceAudioProcessorEditor::switchDariusSubTab(DariusSubTab sub)
@@ -7150,7 +7219,10 @@ juce::String Gary4juceAudioProcessorEditor::currentOperationVerb() const
             return "transforming";
         case ActiveOp::SA3Continue:
         case ActiveOp::YueyContinue:
+        case ActiveOp::AceMusicContinue:
             return "continuing";
+        case ActiveOp::AceMusicScoreTranscribe:
+        case ActiveOp::AceMusicRemixTranscribe:
         case ActiveOp::YueyScoreTranscribe:
         case ActiveOp::YueyRemixTranscribe:
             return "transcribing";
@@ -7161,6 +7233,7 @@ juce::String Gary4juceAudioProcessorEditor::currentOperationVerb() const
             return "cooking";
         case ActiveOp::CareyGenerate:
         case ActiveOp::AceMusicGenerate:
+        case ActiveOp::AceMusicRemix:
         case ActiveOp::FoundationGenerate:
         case ActiveOp::SA3Generate:
         case ActiveOp::YueyGenerate:
@@ -7185,7 +7258,7 @@ void Gary4juceAudioProcessorEditor::drawOutputWaveform(juce::Graphics& g, const 
     {
         const int displayedProgress = getWaveformGenerationProgress();
         const bool displayedQueued = getWaveformGenerationQueued();
-        const bool aceMusic = getActiveOp() == ActiveOp::AceMusicGenerate;
+        const bool aceMusic = isAceMusicOp(getActiveOp());
         const bool indeterminate = aceMusic && !aceMusicHasProgress;
 
         // PROGRESS VISUALIZATION during generation
@@ -7244,10 +7317,13 @@ void Gary4juceAudioProcessorEditor::drawOutputWaveform(juce::Graphics& g, const 
                     break;
                 case ActiveOp::SA3Continue:
                 case ActiveOp::YueyContinue:
+                case ActiveOp::AceMusicContinue:
                     displayText = "queued for continuation";
                     break;
                 case ActiveOp::YueyScoreTranscribe:
                 case ActiveOp::YueyRemixTranscribe:
+                case ActiveOp::AceMusicScoreTranscribe:
+                case ActiveOp::AceMusicRemixTranscribe:
                     displayText = "queued for transcription";
                     break;
                 case ActiveOp::GaryGenerate:
@@ -7259,6 +7335,7 @@ void Gary4juceAudioProcessorEditor::drawOutputWaveform(juce::Graphics& g, const 
                 case ActiveOp::YueyGenerate:
                 case ActiveOp::YueyRemix:
                 case ActiveOp::AceMusicGenerate:
+                case ActiveOp::AceMusicRemix:
                     displayText = "queued for generation";
                     break;
                 default:
@@ -7296,7 +7373,13 @@ void Gary4juceAudioProcessorEditor::drawOutputWaveform(juce::Graphics& g, const 
                     displayText = "generating: " + juce::String(displayedProgress) + "%";
                     break;
                 case ActiveOp::AceMusicGenerate:
-                    displayText = aceMusicHasProgress ? "processing " + juce::String(displayedProgress) + "%" : "processing...";
+                case ActiveOp::AceMusicRemix:
+                case ActiveOp::AceMusicContinue:
+                case ActiveOp::AceMusicScoreTranscribe:
+                case ActiveOp::AceMusicRemixTranscribe:
+                    // Older servers report no percentage, so say only what is happening.
+                    displayText = currentOperationVerb()
+                        + (aceMusicHasProgress ? ": " + juce::String(displayedProgress) + "%" : juce::String("..."));
                     break;
                 default:
                     displayText = "processing: " + juce::String(displayedProgress) + "%";
@@ -7636,7 +7719,16 @@ double Gary4juceAudioProcessorEditor::getCurrentModelInputLimit() const
     {
         case ModelTab::Gary:
         case ModelTab::Terry: return 30.0;
-        case ModelTab::Carey: return audioProcessor.getIsUsingLocalhost()
+        case ModelTab::Carey:
+            if (careyShowsAceMusic && aceMusicUI)
+            {
+                if (aceMusicUI->getMidiSourceSelected())
+                    return 0.0;
+                // Appending to the audio takes far less of it than transcribing does.
+                return aceMusicUI->getCurrentSubTab() == YueyUI::SubTab::Continue
+                    && aceMusicUI->getContinuationMethod() == YueyUI::ContinuationMethod::Audio ? 40.0 : 600.0;
+            }
+            return audioProcessor.getIsUsingLocalhost()
             ? CareyUI::kLocalMaximumDurationSeconds : CareyUI::kRemoteMaximumDurationSeconds;
         case ModelTab::Jerry: return jerrySubTab == JerrySubTab::SA3
             ? getSA3MaximumDurationSeconds() : (jerrySubTab == JerrySubTab::Foundation ? 240.0 : 0.0);
@@ -9677,7 +9769,10 @@ void Gary4juceAudioProcessorEditor::layoutModelSection(juce::Rectangle<int> sect
         {
             if (careyShowsAceMusic)
             {
-                preferredHeight = 355;
+                // The 45 is the tab row and the inset, as for yuey; the 24 is the sub-tab row.
+                preferredHeight = aceMusicUI != nullptr
+                    ? aceMusicUI->getPreferredHeight(tabSectionBounds.getWidth()) + 45 + 24
+                    : 470;
                 break;
             }
             bool advancedOpen = false;
@@ -9693,7 +9788,7 @@ void Gary4juceAudioProcessorEditor::layoutModelSection(juce::Rectangle<int> sect
                 case CareyUI::SubTab::Extract:  advancedOpen = careyUI->getExtractAdvancedOpen(); break;
                 }
             }
-            preferredHeight = advancedOpen ? tabSectionBounds.getHeight() : 584;
+            preferredHeight = advancedOpen ? tabSectionBounds.getHeight() : 548;
             break;
         }
         case ModelTab::Terry:  preferredHeight = 430; break;
@@ -9851,19 +9946,6 @@ void Gary4juceAudioProcessorEditor::layoutModelSection(juce::Rectangle<int> sect
     {
         auto bounds = yueyUI->getTitleBounds().translated(yueyUI->getX(), yueyUI->getY());
         yueyHelpButton.setBounds(bounds.getRight() - 24, bounds.getY() + 2, 20, 20);
-    }
-
-    if (helpIcon && currentTab == ModelTab::Carey && !careyShowsAceMusic && careyUI)
-    {
-        auto titleBounds = careyUI->getTitleBounds().translated(careyUI->getX(), careyUI->getY());
-        juce::Font titleFont(juce::FontOptions(16.0f, juce::Font::bold));
-        const int textWidth = juce::roundToInt(titleFont.getStringWidthFloat("carey (ace-step lego)"));
-        auto textStartX = titleBounds.getX() + (titleBounds.getWidth() - textWidth) / 2;
-        auto helpBounds = juce::Rectangle<int>(
-            textStartX + textWidth + 5,
-            titleBounds.getY() + (titleBounds.getHeight() - 20) / 2,
-            20, 20);
-        careyHelpButton.setBounds(helpBounds);
     }
 
     if (terryUI)
