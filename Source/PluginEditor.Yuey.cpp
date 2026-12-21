@@ -888,7 +888,7 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
     const auto duration = naturalLength ? AceMusicUI::kNaturalLengthCeiling
         : renderingScore ? aceMusicScoreSeconds(score)
         : 240.0 * bars * meterNumerator / (bpm * meterDenominator);
-    if (!remixing && (!std::isfinite(duration) || duration <= 0.0 || duration > 600.0 || (!renderingScore && bpm > 400.0)))
+    if (!remixing && (!std::isfinite(duration) || duration < 0.08 || duration > 600.0 || (!renderingScore && bpm > 400.0)))
     {
         showStatusMessage(renderingScore ? "use an ABC score with tempo, meter, and complete bars (up to 10 minutes)"
                                          : "choose a valid tempo and bar count for ACE Music", 5000);
@@ -905,10 +905,17 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
             payload->setProperty("language", language);
     }
     payload->setProperty("seed", -1);
+    const auto setRenderLength = [&](double ceiling, double sourceSeconds = 0.0)
+    {
+        // Leave the final quarter of the new audio budget for the model to end the song.
+        const auto target = naturalLength ? sourceSeconds + 0.75 * (ceiling - sourceSeconds) : ceiling;
+        payload->setProperty("target_duration", target);
+        payload->setProperty("max_duration", ceiling);
+    };
     if (renderingScore)
     {
         payload->setProperty("abc", score);
-        payload->setProperty("duration", duration);
+        setRenderLength(duration);
         submitSongJson("/generate", juce::JSON::toString(juce::var(payload.release())),
                        ActiveOp::AceMusicGenerate, "rendering the edited score");
         return;
@@ -956,7 +963,7 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
         payload->setProperty("audio_data", juce::Base64::toBase64(audio.getData(), audio.getSize()));
         if (!remixing)
         {
-            payload->setProperty("duration", totalSeconds);
+            setRenderLength(totalSeconds, sourceSeconds);
             payload->setProperty("continuation_method", continuingScore ? "score" : "audio");
         }
         submitSongJson(remixing ? "/cover" : "/continue", juce::JSON::toString(juce::var(payload.release())),
@@ -968,8 +975,7 @@ void Gary4juceAudioProcessorEditor::generateAceMusic()
     payload->setProperty("bpm", bpm);
     payload->setProperty("meter", meterNumerator);
     payload->setProperty("meter_denominator", meterDenominator);
-    // Compute the length locally so the same meter works with older servers.
-    payload->setProperty("duration", duration);
+    setRenderLength(duration);
     if (key != "none")
         payload->setProperty("key", key);
     if (aceMusicUI->getModelPlanning())
@@ -1001,7 +1007,7 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
     const auto* requestObject = request.getDynamicObject();
     const bool needsValidatedPlanning = aceMusic && requestObject
         && static_cast<bool>(requestObject->getProperty("generate_score"));
-    const auto propsUrl = needsValidatedPlanning ? getServiceUrl(service, "/props") : juce::String();
+    const auto propsUrl = aceMusic ? getServiceUrl(service, "/props") : juce::String();
     setActiveOp(operation);
     isGenerating = true;
     isCurrentlyQueued = true;
@@ -1020,11 +1026,13 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
     const std::weak_ptr<std::atomic<bool>> asyncAlive = editorAsyncAlive;
     auto* editor = this;
 
-    juce::Thread::launch([asyncAlive, editor, generationToken, requestUrl, propsUrl, json, activity, name]()
+    juce::Thread::launch([asyncAlive, editor, generationToken, requestUrl, propsUrl, json, activity, name,
+                          needsValidatedPlanning]()
     {
         juce::String responseText;
         int statusCode = 0;
-        bool planningSupported = propsUrl.isEmpty();
+        bool durationSupported = propsUrl.isEmpty();
+        bool planningSupported = !needsValidatedPlanning;
         try
         {
             auto options = juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress)
@@ -1037,17 +1045,21 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
                 {
                     const auto props = juce::JSON::parse(stream->readEntireStreamAsString());
                     if (const auto* object = props.getDynamicObject())
-                        planningSupported = static_cast<bool>(object->getProperty("validated_score_planning"));
+                    {
+                        durationSupported = static_cast<bool>(object->getProperty("separate_duration_limits"));
+                        planningSupported = !needsValidatedPlanning
+                            || static_cast<bool>(object->getProperty("validated_score_planning"));
+                    }
                 }
             }
-            if (planningSupported)
+            if (durationSupported && planningSupported)
                 if (auto stream = ServiceRequests::open(juce::URL(requestUrl).withPOSTData(json), options))
                     responseText = stream->readEntireStreamAsString();
         }
         catch (...) {}
 
         juce::MessageManager::callAsync([asyncAlive, editor, generationToken,
-                                         responseText, statusCode, activity, name, planningSupported]()
+                                         responseText, statusCode, activity, name, durationSupported, planningSupported]()
         {
             const auto alive = asyncAlive.lock();
             if (alive == nullptr || !alive->load(std::memory_order_acquire)) return;
@@ -1065,7 +1077,12 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
                 editor->repaint();
             };
 
-            if (!planningSupported)
+            if (statusCode >= 200 && statusCode < 300 && !durationSupported)
+            {
+                fail("update ACE Music to v0.1.5 in gary4local");
+                return;
+            }
+            if (statusCode >= 200 && statusCode < 300 && !planningSupported)
             {
                 fail("Let ACE Music plan needs the updated ACE Music server");
                 return;

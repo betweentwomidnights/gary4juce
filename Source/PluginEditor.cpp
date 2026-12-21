@@ -4078,7 +4078,14 @@ void Gary4juceAudioProcessorEditor::handlePollingResponse(const juce::String& re
                 else
                 {
                     // GENERATION COMPLETION (Gary/Jerry) or SA3 mode completion
-                    showStatusMessage(activeOperation == ActiveOp::AceMusicGenerate ? "ACE Music generation complete!"
+                    const auto meta = responseObj->getProperty("meta");
+                    const auto* renderMeta = meta.getDynamicObject();
+                    const bool aceMusicLengthLimit = renderMeta != nullptr
+                        && static_cast<double>(renderMeta->getProperty("max_duration"))
+                            > static_cast<double>(renderMeta->getProperty("target_duration"))
+                        && renderMeta->getProperty("finish_reason").toString() == "duration_limit";
+                    showStatusMessage(activeOperation == ActiveOp::AceMusicGenerate
+                                      ? (aceMusicLengthLimit ? "ACE Music reached the length limit" : "ACE Music generation complete!")
                                       : isYueyOp ? (activeOperation == ActiveOp::YueyContinue
                                                     ? "yuey continuation complete!"
                                                     : activeOperation == ActiveOp::YueyRemix
