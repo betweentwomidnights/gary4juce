@@ -34,6 +34,8 @@ void Gary4juceAudioProcessorEditor::setTerryAudioSource(bool useRecording)
         dariusMrt3UI->setAudioSourceRecording(useRecording);
     if (yueyUI)
         yueyUI->setAudioSourceRecording(useRecording);
+    if (aceMusicUI)
+        aceMusicUI->setAudioSourceRecording(useRecording);
 
     updateTerryEnablementSnapshot();
     updateSA3EnablementSnapshot();

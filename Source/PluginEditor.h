@@ -30,6 +30,7 @@
 #include <atomic>
 #include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 #include <cstdint>
 
@@ -130,6 +131,7 @@ private:
     bool localFoundationOnline = false;
     bool localSA3Online = false;
     bool localYueyOnline = false;
+    bool localAceMusicOnline = false;
     bool localDariusOnline = false;
     int localOnlineCount = 0;
     // gary4local's listener answered the last health poll with the token accepted, even if
@@ -145,7 +147,11 @@ private:
     CustomButton backendToggleButton;
 
     // Service type enum for URL construction (maps to processor enum)
-    enum class ServiceType { Gary, Jerry, Terry, Carey, Foundation, SA3, Yuey, Darius };
+    enum class ServiceType { Gary, Jerry, Terry, Carey, Foundation, SA3, Yuey, Darius, AceMusic };
+    inline static constexpr ServiceType localServices[] = {
+        ServiceType::Gary, ServiceType::Terry, ServiceType::Jerry, ServiceType::Carey,
+        ServiceType::Foundation, ServiceType::SA3, ServiceType::Yuey, ServiceType::Darius, ServiceType::AceMusic
+    };
 
     // Recording status (cached for UI)
     bool isRecording = false;
@@ -198,6 +204,9 @@ private:
     JerrySubTab jerrySubTab = JerrySubTab::SA3;
     enum class DariusSubTab { MRT3 = 0, MRT1 };
     DariusSubTab dariusSubTab = DariusSubTab::MRT3;
+    bool careyShowsAceMusic = false;
+    CustomButton careySubTabStep, careySubTabMusic;
+    void showCareySubTab(bool showCarey);
 
     // Tracks which operation (if any) is in-flight, independent of the visible tab.
     enum class ActiveOp
@@ -218,8 +227,14 @@ private:
         YueyRemix,
         YueyContinue,
         YueyScoreTranscribe,
-        YueyRemixTranscribe
+        YueyRemixTranscribe,
+        AceMusicGenerate,
+        AceMusicRemix,
+        AceMusicContinue,
+        AceMusicScoreTranscribe,
+        AceMusicRemixTranscribe
     };
+    static bool isAceMusicOp(ActiveOp operation);
 
     ModelTab currentTab = ModelTab::Terry;  // Initialize to different tab so first switchToTab() works
     CustomButton garyTabButton;
@@ -437,6 +452,42 @@ private:
 
     // ========== CAREY ==========
     std::unique_ptr<CareyUI> careyUI;
+
+    // ========== ACE MUSIC ==========
+    // The yuey tab's component under carey's sub-tab: same controls, another
+    // model. It keeps its own choices, and shares the lyrics, the audio source,
+    // the midi files and the score beside the output.
+    std::unique_ptr<YueyUI> aceMusicUI;
+    juce::var pendingAceMusicState;
+    bool aceMusicHasProgress = false;
+    bool aceMusicMidiReady = false;
+    // One render as it was asked for, kept while its source is transcribed.
+    struct AceMusicJob
+    {
+        juce::String prompt, lyrics, language;
+        bool instrumental = false;
+        juce::int64 seed = -1;
+        double bpm = 120.0;
+        int meterNumerator = 4, meterDenominator = 4;
+        bool naturalLength = false;
+        int bars = 8;           // to create or to add, unless the length is natural
+        bool fromMidi = false;
+    };
+    AceMusicJob aceMusicJob;
+    void setupAceMusicUI();
+    void readAceMusicJob(YueyUI::SubTab tab);
+    juce::DynamicObject::Ptr makeAceMusicPayload() const;
+    void sendToAceMusic();
+    void renderAceMusicScore(const juce::String& source, bool continuing);
+    void renderEditedAceMusicScore(const juce::String& abc);
+    void applyAceMusicPlanMetadata(const juce::String& abc);
+    void updateAceMusicEnablementSnapshot();
+    void setAceMusicPrompt(const juce::String& text);
+    juce::var saveAceMusicState() const;
+    void restoreAceMusicState(const juce::var& saved);
+    // The lyrics carey, yuey and ACE Music share.
+    void setSharedLyrics(const juce::String& text);
+    void setSharedLyricsLanguage(const juce::String& code);
     CareyUI::SubTab currentCareySubTab = CareyUI::SubTab::Lego;
     bool currentCareyLegoAdvancedOpen = false;
     bool currentCareyCompleteAdvancedOpen = false;
@@ -569,10 +620,12 @@ private:
     int currentYueyContinueBars = 8;
     juce::String currentYueyTranscriptionMode = "melody";
     void sendToYuey();
-    void submitYueyJson(const juce::String& endpoint,
+    void submitSongJson(const juce::String& endpoint,
                         const juce::String& json,
                         ActiveOp operation,
-                        const juce::String& activity);
+                        const juce::String& activity,
+                        std::optional<double> naturalSourceSeconds = std::nullopt,
+                        double audioSourceSeconds = 0.0);
     void updateYueyEnablementSnapshot();
     void applyYueyPlanMetadata(const juce::String& abc);
     // symbolicMode and adoptPlan are for a score that came from a MIDI file: it conditions with its
@@ -591,9 +644,7 @@ private:
         juce::File file;              // what the user gave us, kept even when it was refused
         bool read = false;            // the file was read; clip is usable
         yueymidi::Clip clip;
-        juce::String error;           // why it can't be used on its own
-        yueymidi::Score alone;        // what it converts to by itself, at the current tempo
-        bool usable() const { return read && alone.ok; }
+        juce::String error;           // why it couldn't be read
     };
     YueyMidiInput yueyMidiMelody;
     YueyMidiInput yueyMidiChords;
@@ -601,15 +652,18 @@ private:
     bool yueyMidiReady = false;       // at least one usable lane, and the lanes agree
     int yueyMidiSummaryBpm = 0;
     int effectiveYueyBpm();
+    int effectiveSongBpm(const YueyUI& ui);  // the project's tempo, or the tab's own standalone
     void readYueyMidi(YueyMidiInput& input, const juce::File& file);
     void loadYueyMidiFile(YueyUI::MidiLane lane, const juce::File& file);
     void clearYueyMidi(YueyUI::MidiLane lane);
-    // Re-checks both lanes at the current tempo and meter and tells the tab what to show.
+    // Re-checks both lanes at the current tempo and meter and tells the yuey and ACE Music tabs
+    // what to show.
     void refreshYueyMidi();
+    bool showYueyMidi(YueyUI& ui);  // whether the lanes make a score there
     // After the tab exists: read the files the saved session named and show them.
     void restoreYueyMidi();
     // The score the next render would use, from whichever lanes are usable.
-    bool buildYueyMidiScore(yueymidi::Score& score, juce::String& error);
+    bool buildYueyMidiScore(const YueyUI& ui, yueymidi::Score& score, juce::String& error);
     void sendYueyMidi(bool remixing);
 
     // Ceiling the active yuey backend puts on a planner-chosen score. Seconds,
@@ -693,6 +747,7 @@ private:
 
     struct YueyScore
     {
+        bool aceMusic = false;      // ACE Music rendered it, and renders it again, rather than yuey
         juce::String originalAbc;   // exactly what the server returned
         juce::String workingAbc;    // editable copy; Q: may be retimed to the host
         juce::String sourceOp;      // generate | remix | continue
@@ -704,12 +759,14 @@ private:
         std::vector<YueyMidiLane> midi; // lanes with notes, in display order
 
         bool isValid() const { return originalAbc.isNotEmpty(); }
+        juce::String modelName() const { return aceMusic ? "ACE Music" : "yuey"; }
     };
 
     YueyScore yueyScore;
 
     bool hasYueyScore() const { return yueyScore.isValid(); }
-    void attachYueyScore(juce::DynamicObject* completedResponse, const juce::String& sourceOp);
+    void attachYueyScore(juce::DynamicObject* completedResponse, const juce::String& sourceOp,
+                         bool aceMusic = false);
     void clearYueyScore();
     void persistYueyScore();
     void markYueyScoreUnaligned();
@@ -761,9 +818,10 @@ private:
     void openYueyScoreEditor();
     void saveYueyWorkingScore(const juce::String& abc);
     void renderYueyScore(const juce::String& abc, bool fullScore, const juce::String& prompt);
+    juce::String yueyScorePrompt() const;
     void saveYueyScorePrompt(const juce::String& prompt);
     void reportYueyWarnings(juce::DynamicObject* completedResponse);
-    void recordYueyLastSeed(juce::DynamicObject* completedResponse);
+    void recordYueyLastSeed(juce::DynamicObject* completedResponse, bool aceMusic = false);
 
     // ========== FOUNDATION ==========
     std::unique_ptr<FoundationUI> foundationUI;
@@ -1162,7 +1220,7 @@ private:
 
     // Help icons
     std::unique_ptr<juce::Drawable> helpIcon;
-    juce::DrawableButton garyHelpButton, jerryHelpButton, terryHelpButton, dariusHelpButton, careyHelpButton, foundationHelpButton, sa3HelpButton, yueyHelpButton;
+    juce::DrawableButton garyHelpButton, jerryHelpButton, terryHelpButton, dariusHelpButton, foundationHelpButton, sa3HelpButton, yueyHelpButton, aceMusicHelpButton;
     // foundationHelpButton is reused — visible when Jerry sub-tab is Foundation
 
     // Allow an extended grace period when we're at 0% but still receiving polls

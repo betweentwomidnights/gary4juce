@@ -19,13 +19,21 @@
 #include <memory>
 #include <vector>
 
+// The tab for the models that render from a score: yuey (YuE2), and ACE Music
+// under carey. Both create, remix and continue through the same two-voice ABC,
+// so they share every control here; the model decides the names shown and the
+// few rows only one of them has.
 class YueyUI final : public juce::Component
 {
 public:
+    enum class Model { Yuey, AceMusic };
     enum class SubTab { Create = 0, Remix, Continue };
+    // The longest source ACE Music's audio continuation takes. An older server takes less
+    // and is asked before each render.
+    static constexpr double kAceMusicMaximumAudioSourceSeconds = 240.0;
     enum class ContinuationMethod { Score = 0, Audio };
 
-    YueyUI();
+    explicit YueyUI(Model model = Model::Yuey);
     ~YueyUI() override;
 
     void paint(juce::Graphics&) override;
@@ -49,6 +57,9 @@ public:
 
     juce::String getLyricsText() const { return lyricsText; }
     void setLyricsText(const juce::String& text);
+    // ACE Music sings in a named language; yuey takes none and doesn't show it.
+    juce::String getLyricsLanguage() const { return lyricsLanguage; }
+    void setLyricsLanguage(const juce::String& code) { lyricsLanguage = code; }
 
     bool getCreateInstrumental() const { return createInstrumental; }
     // Off means we write the score ourselves and the model never plans one.
@@ -126,6 +137,8 @@ public:
     bool scorePlanningApplies() const;
 
     bool getCreateFixedBars() const { return createFixedBars; }
+    // "let ... choose" is on offer and picked, so the model decides the length.
+    bool createsNaturalLength() const { return createLengthIsAChoice() && !createFixedBars; }
     int getCreateBars() const;
     void setCreateLength(bool fixedBars, int bars);
 
@@ -169,6 +182,7 @@ public:
     std::function<void(ContinuationMethod)> onContinuationMethodChanged;
     std::function<void(SubTab, const juce::String&)> onPromptChanged;
     std::function<void(const juce::String&)> onLyricsChanged;
+    std::function<void(const juce::String&)> onLyricsLanguageChanged;
     std::function<void(bool)> onAudioSourceChanged;
     std::function<void(bool)> onMidiSourceChanged;
     std::function<void(MidiLane, const juce::File&)> onMidiFile;  // dropped or picked
@@ -190,14 +204,25 @@ public:
 private:
     enum class PromptTarget { Create = 0, Remix, Continue };
 
+    const Model model;
+    bool isAceMusic() const { return model == Model::AceMusic; }
+    juce::String modelName() const { return isAceMusic() ? "ACE Music" : "yuey"; }
+
     void addToContent(juce::Component& component);
     int layoutContent(int width);
     // Everything outside the scrolling content: title, tabs, tempo rows and the
     // footer that holds the action button.
-    int chromeHeight() const { return (currentSubTab == SubTab::Create ? 120 : 104) + ScrollingPanel::kFooterHeight; }
+    int chromeHeight() const
+    {
+        return (isAceMusic() ? 0 : kTitleHeight) + (currentSubTab == SubTab::Create ? 92 : 76)
+            + ScrollingPanel::kFooterHeight;
+    }
+    // ACE Music's sub-tab under carey already names it.
+    static constexpr int kTitleHeight = 28;
     int preferredHeight = 0;
     void updateSubTabState();
     void updateLengthState();
+    void updateInfoLabel();
     void updateInstrumentalState();
     void updateLoraState();
     void updateAdvancedState();
@@ -205,6 +230,14 @@ private:
     void updateSourceState();
     // The midi slots show on remix and continue while "midi" is the source; create is unchanged.
     bool midiActive() const { return midiSourceSelected && currentSubTab != SubTab::Create; }
+    // Appending to the source audio itself: its tempo is the source's.
+    bool continuesAudio() const
+    {
+        return currentSubTab == SubTab::Continue && continuationMethod == ContinuationMethod::Audio && !midiActive();
+    }
+    // Without a score of our own there is no bar count to hold it to: yuey when
+    // it plans, ACE Music also when it writes freely with no key.
+    bool createLengthIsAChoice() const { return createLetYueyPlan || (isAceMusic() && isKeyNone()); }
     YueyMidiSlot& slotFor(MidiLane lane) { return lane == MidiLane::Melody ? melodySlot : chordsSlot; }
     void selectMidiSource(bool notify);
     void openPromptPopout(PromptTarget target);
@@ -243,6 +276,7 @@ private:
     juce::ToggleButton instrumentalToggle;
     juce::ToggleButton letYueyPlanToggle;
     juce::String lyricsText;
+    juce::String lyricsLanguage = "en";
     bool createInstrumental = false;
     bool createLetYueyPlan = false;
     bool remixInstrumental = true;

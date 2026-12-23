@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 #include "CareyUI.h"
+#include "../Base/LyricsLanguages.h"
 #include "../../Utils/ScrollingPanel.h"
 
 namespace
@@ -39,12 +40,7 @@ public:
         languageLabel.setJustificationType(juce::Justification::centredLeft);
         addAndMakeVisible(languageLabel);
 
-        initializeLanguageOptions();
-        const int langIdx = languageCodes.indexOf(initialLanguage);
-        if (langIdx >= 0)
-            languageComboBox.setSelectedId(langIdx + 1, juce::dontSendNotification);
-        else
-            languageComboBox.setSelectedId(languageCodes.indexOf("en") + 1, juce::dontSendNotification);
+        lyrics_languages::fill(languageComboBox, initialLanguage);
         addAndMakeVisible(languageComboBox);
 
         cancelButton.setButtonText("cancel");
@@ -57,12 +53,7 @@ public:
         saveButton.onClick = [this]()
         {
             if (onSave)
-            {
-                const int selectedIdx = languageComboBox.getSelectedId() - 1;
-                const juce::String langCode = (selectedIdx >= 0 && selectedIdx < languageCodes.size())
-                    ? languageCodes[selectedIdx] : "en";
-                onSave(lyricsEditor.getText(), langCode);
-            }
+                onSave(lyricsEditor.getText(), lyrics_languages::selectedCode(languageComboBox));
             closeDialog();
         };
         addAndMakeVisible(saveButton);
@@ -99,39 +90,12 @@ private:
             dialog->exitModalState(0);
     }
 
-    void initializeLanguageOptions()
-    {
-        struct LangEntry { const char* code; const char* name; };
-        const LangEntry languages[] = {
-            { "en", "English" }, { "ar", "Arabic" }, { "az", "Azerbaijani" }, { "bn", "Bengali" },
-            { "bg", "Bulgarian" }, { "yue", "Cantonese" }, { "ca", "Catalan" }, { "zh", "Chinese" },
-            { "hr", "Croatian" }, { "cs", "Czech" }, { "da", "Danish" }, { "nl", "Dutch" },
-            { "fi", "Finnish" }, { "fr", "French" }, { "de", "German" }, { "el", "Greek" },
-            { "ht", "Haitian Creole" }, { "he", "Hebrew" }, { "hi", "Hindi" }, { "hu", "Hungarian" },
-            { "is", "Icelandic" }, { "id", "Indonesian" }, { "it", "Italian" }, { "ja", "Japanese" },
-            { "ko", "Korean" }, { "la", "Latin" }, { "lt", "Lithuanian" }, { "ms", "Malay" },
-            { "ne", "Nepali" }, { "no", "Norwegian" }, { "fa", "Persian" }, { "pl", "Polish" },
-            { "pt", "Portuguese" }, { "pa", "Punjabi" }, { "ro", "Romanian" }, { "ru", "Russian" },
-            { "sa", "Sanskrit" }, { "sr", "Serbian" }, { "sk", "Slovak" }, { "es", "Spanish" },
-            { "sw", "Swahili" }, { "sv", "Swedish" }, { "tl", "Tagalog" }, { "ta", "Tamil" },
-            { "te", "Telugu" }, { "th", "Thai" }, { "tr", "Turkish" }, { "uk", "Ukrainian" },
-            { "ur", "Urdu" }, { "vi", "Vietnamese" },
-        };
-
-        for (int i = 0; i < (int) (sizeof(languages) / sizeof(languages[0])); ++i)
-        {
-            languageCodes.add(languages[i].code);
-            languageComboBox.addItem(languages[i].name, i + 1);
-        }
-    }
-
     std::function<void(const juce::String&, const juce::String&)> onSave;
     juce::Label titleLabel;
     juce::Label hintLabel;
     CustomTextEditor lyricsEditor;
     juce::Label languageLabel;
     CustomComboBox languageComboBox;
-    juce::StringArray languageCodes;
     CustomButton cancelButton;
     CustomButton saveButton;
 };
@@ -217,12 +181,6 @@ private:
 
 CareyUI::CareyUI()
 {
-    careyLabel.setText("carey (ace-step lego)", juce::dontSendNotification);
-    careyLabel.setFont(juce::FontOptions(16.0f, juce::Font::bold));
-    careyLabel.setColour(juce::Label::textColourId, juce::Colours::white);
-    careyLabel.setJustificationType(juce::Justification::centred);
-    addAndMakeVisible(careyLabel);
-
     auto prepareSubTabButton = [this](CustomButton& button, const juce::String& text, SubTab tab)
     {
         button.setButtonText(text);
@@ -1588,10 +1546,6 @@ void CareyUI::resized()
     constexpr int margin = 12;
     auto area = getLocalBounds().reduced(margin);
 
-    titleBounds = area.removeFromTop(30);
-    careyLabel.setBounds(titleBounds);
-
-    area.removeFromTop(6);
     auto subTabRow = area.removeFromTop(30);
     // Each tab gets its label's width plus an equal share of the rest, so a
     // label with a warning sign is not cut short to keep the tabs equal.

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2025-2026 Kevin Griffing
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Draws the yuey tab to PNGs, offscreen, in the states the MIDI import adds. A look at the layout
+// Draws the yuey tab, and the ACE Music tab made from it, to PNGs, offscreen, in the states the MIDI import adds. A look at the layout
 // without opening the plugin: the two audio-source states must look as they always did, and the
 // midi states are where the new slots appear. Usage: ui_snapshot.exe OUTPUT_FOLDER
 
@@ -320,6 +320,90 @@ void layoutCases(const juce::File& folder)
     juce::FileOutputStream out(file);
     juce::PNGImageFormat().writeImageToStream(image, out);
 }
+
+// ACE Music is the same component under another model: every row yuey has except the ones only yuey
+// can use, and a length choice wherever nothing we write holds the bar count.
+void aceMusicCases(const juce::File& folder)
+{
+    YueyUI ui(YueyUI::Model::AceMusic), yuey;
+    for (auto* each : { &ui, &yuey })
+    {
+        each->setIsStandalone(true);
+        each->setAudioSourceAvailability(true, true);
+        each->setCreatePrompt("late-night jazz trio");
+        each->setCurrentSubTab(YueyUI::SubTab::Create);
+        each->setGenerateButtonEnabled(true, true, true, false);
+    }
+    std::function<juce::Component*(juce::Component&, const juce::String&)> findText =
+        [&](juce::Component& parent, const juce::String& text) -> juce::Component*
+    {
+        for (auto* child : parent.getChildren())
+        {
+            auto* button = dynamic_cast<juce::Button*>(child);
+            auto* label = dynamic_cast<juce::Label*>(child);
+            if (child->isVisible() && ((button && button->getButtonText() == text) || (label && label->getText() == text)))
+                return child;
+            if (auto* found = findText(*child, text)) return found;
+        }
+        return nullptr;
+    };
+    const auto shows = [&](const char* text) { return findText(ui, text) != nullptr; };
+    const auto sameTop = [&](const char* text)
+    {
+        auto* a = findText(ui, text);
+        auto* b = findText(yuey, text);
+        return a && b && a->getX() == b->getX() && a->getY() == b->getY();
+    };
+    check(!shows("yuey (YuE2)"), "ACE Music's sub-tab names it, so it has no title");
+    check(!shows("use lora") && !shows(juce::String::fromUTF8("advanced \xe2\x96\xb6").toRawUTF8()),
+          "ACE Music has no styles or sampling rows");
+    check(shows("create with ACE Music") && shows("let ACE Music plan") && shows("use seed"), "create names the model");
+    check(!ui.createsNaturalLength() && !shows("choose bars"), "a score we write has a bar count");
+    snapshot(ui, folder, "ace-1-create", 400, 560);
+    ui.setKey("none");
+    check(ui.createsNaturalLength() && shows("choose bars"), "with no key ACE Music may choose the length");
+    check(shows("with no key and no plan, ACE Music writes freely from the prompt"), "the hint follows the key");
+    snapshot(ui, folder, "ace-2-create-no-key", 400, 560);
+    ui.setKey("C major");
+    ui.setCreateLetYueyPlan(true);
+    check(ui.createsNaturalLength(), "a planned song has a natural length");
+    ui.setCreateLength(true, 16);
+    check(!ui.createsNaturalLength(), "choosing bars holds a planned song to them");
+    snapshot(ui, folder, "ace-3-create-plan", 400, 560);
+
+    for (auto* each : { &ui, &yuey })
+    {
+        each->setBounds(0, 0, 400, 560);
+        each->setCurrentSubTab(YueyUI::SubTab::Continue);
+    }
+    check(sameTop("source") && sameTop("recording") && sameTop("midi") && sameTop("continuation method")
+          && sameTop("score continuation") && sameTop("audio continuation") && sameTop("continuation length"),
+          "continue lays its source, method and length out where yuey does");
+    snapshot(ui, folder, "ace-4-continue-score", 400, 560);
+    auto* wheel = dynamic_cast<BpmControl*>(ui.findChildWithID("yuey-bpm-control"));
+    ui.setContinuationMethod(YueyUI::ContinuationMethod::Audio);
+    check(wheel && !wheel->isEnabled(), "a natural audio continuation follows the source's tempo");
+    ui.setContinueLength(true, 64);
+    ui.resized();
+    // The popup layout test checks this row's words fit inside the real editor.
+    snapshot(ui, folder, "ace-5b-compact-64-bars", 360, 330);
+    ui.setSize(400, 560);
+    ui.setContinueLength(true, 8);
+    ui.resized();
+    check(wheel && wheel->isEnabled(), "bars added to audio need a tempo to last");
+    snapshot(ui, folder, "ace-5-continue-audio-bars", 400, 560);
+    ui.setCurrentSubTab(YueyUI::SubTab::Remix);
+    ui.setRemixInstrumental(false);
+    check(!shows("transcription"), "ACE Music transcribes the whole score, so it offers no mode");
+    ui.setMidiSourceSelected(true);
+    ui.showMidiLoaded(YueyUI::MidiLane::Melody, juce::File("C:/Music/melody.alc"), "10 bars, 20s at 120 BPM");
+    check(shows("remix from midi"), "midi is a source here as on the yuey tab");
+    snapshot(ui, folder, "ace-6-remix-midi", 400, 560);
+    ui.setSize(650, ui.getPreferredHeight(650));
+    for (auto* child : ui.getChildren())
+        if (auto* viewport = dynamic_cast<juce::Viewport*>(child))
+            check(!viewport->getVerticalScrollBar().isVisible(), "the wide preferred height fits every row");
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -391,6 +475,7 @@ int main(int argc, char** argv)
     loraCases(folder);
     diceCases();
     samplingCases(folder);
+    aceMusicCases(folder);
     std::cout << checks << " UI checks, " << failures << " failed\n";
     return failures == 0 ? 0 : 1;
 }

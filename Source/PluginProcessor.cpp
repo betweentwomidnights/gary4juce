@@ -320,6 +320,8 @@ juce::String Gary4juceAudioProcessor::buildServiceUrl(bool usingLocalhost, const
             return "https://g4l.thecollabagepatch.com/yuey" + endpoint;
         case ServiceType::Darius:
             return "https://g4l.thecollabagepatch.com/darius" + endpoint;
+        case ServiceType::AceMusic:
+            return "https://g4l.thecollabagepatch.com/acemusic" + endpoint;
         default:
             return "https://g4l.thecollabagepatch.com" + endpoint;
     }
@@ -337,6 +339,7 @@ int Gary4juceAudioProcessor::getLocalServicePort(ServiceType service)
         case ServiceType::SA3:        return 8006;
         case ServiceType::Yuey:       return 8007;
         case ServiceType::Darius:     return 8008;
+        case ServiceType::AceMusic:   return 8009;
         default:                      return 8000;
     }
 }
@@ -493,6 +496,7 @@ juce::String Gary4juceAudioProcessor::getListenerRoute(ServiceType service)
         case ServiceType::Foundation: return "foundation";
         case ServiceType::SA3:        return "sa3";
         case ServiceType::Yuey:       return "yuey";
+        case ServiceType::AceMusic:   return "acemusic";
         case ServiceType::Darius:     return "darius";
         default:                      return "gary";
     }

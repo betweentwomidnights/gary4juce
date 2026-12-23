@@ -7,8 +7,15 @@
 
 namespace yuey
 {
+// yuey's scores carry whole tempos; ACE Music's keep a project's decimals.
+inline juce::String abcTempoText(double bpm, bool fractional)
+{
+    return fractional ? juce::String(bpm, 3).trimCharactersAtEnd("0").trimCharactersAtEnd(".")
+                      : juce::String(juce::roundToInt(bpm));
+}
+
 // Replace the header tempo, preserving the beat unit, notes and line endings.
-inline juce::String retimeAbcTempo(const juce::String& abc, double bpm)
+inline juce::String retimeAbcTempo(const juce::String& abc, double bpm, bool fractional = false)
 {
     if (!std::isfinite(bpm) || bpm <= 0.0)
         return abc;
@@ -22,7 +29,7 @@ inline juce::String retimeAbcTempo(const juce::String& abc, double bpm)
         {
             const int valueEnd = line.endsWithChar('\r') ? end - 1 : end;
             return abc.substring(0, start + equals + 1)
-                + juce::String(juce::roundToInt(bpm)) + abc.substring(valueEnd);
+                + abcTempoText(bpm, fractional) + abc.substring(valueEnd);
         }
         start = end + 1;
     }

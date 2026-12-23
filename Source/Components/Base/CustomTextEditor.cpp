@@ -24,8 +24,8 @@ void CustomTextEditor::setThemeColors(juce::Colour background, juce::Colour text
 
 void CustomTextEditor::setPlaceholderText(const juce::String& text)
 {
-    placeholderText = text;
-    // JUCE TextEditor doesn't have built-in placeholder, but we preserve the interface for future enhancement
+    setTextToShowWhenEmpty(text, juce::Colour(0xff666666));
+    repaint();
 }
 
 void CustomTextEditor::applyDefaultStyling()

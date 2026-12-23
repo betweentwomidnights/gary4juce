@@ -22,7 +22,8 @@ struct PlaybackStateTest
         std::cerr << "Playback regression requires Debug storage isolation" << std::endl;
         return 2;
        #endif
-        if (argc != 2) return 2;
+        // An empty folder would match an unset variable, and run this against the user's own data.
+        if (argc != 2 || juce::String(argv[1]).trim().isEmpty()) return 2;
         const juce::File root(argv[1]);
         if (juce::SystemStats::getEnvironmentVariable("GARY4JUCE_STORAGE_TEST_DIRECTORY", {}) != root.getFullPathName())
             return 2; // The Debug storage override must isolate editor preferences and audio.

@@ -78,7 +78,6 @@ public:
     void resized() override;
 
     void setVisibleForTab(bool visible) { setVisible(visible); }
-    juce::Rectangle<int> getTitleBounds() const { return titleBounds; }
 
     void setCurrentSubTab(SubTab tab) { setCurrentSubTabInternal(tab, false); }
     SubTab getCurrentSubTab() const { return currentSubTab; }
@@ -760,7 +759,6 @@ private:
     SubTab currentSubTab = SubTab::Lego;
     juce::Random random;
 
-    juce::Label careyLabel;
     CustomButton generateSubTabButton;
     CustomButton legoSubTabButton;
     CustomButton completeSubTabButton;  // continue: it extended the audio as "complete" before v5.1
@@ -928,6 +926,4 @@ private:
     juce::Component::SafePointer<juce::TextEditor> activeCaptionPopoutEditor;
     CaptionPopoutTarget activeCaptionPopoutTarget = CaptionPopoutTarget::None;
     std::vector<juce::Component::SafePointer<juce::DialogWindow>> auxiliaryWindows;
-
-    juce::Rectangle<int> titleBounds;
 };

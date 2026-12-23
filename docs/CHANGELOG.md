@@ -3,6 +3,52 @@
 release history for gary4juce. the README keeps the current release notes near
 the top so it does not turn into a museum hallway.
 
+## v5.2.0 - 12/22
+
+carey has a second model. the carey tab splits into two sub-tabs: **ACE-Step** is
+everything carey already did, and **ACE Music** runs
+[ACE Music](https://acemusic.ai) v1 Flash, either in
+[gary4local v0.9.0](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.9.0)
+through [acemusic.cpp](https://github.com/betweentwomidnights/acemusic.cpp) on
+port 8009, or on the remote backend when gary4local isn't running.
+
+the ACE Music tab works like yuey's, because it's the same interface. **create**
+makes a song in your tempo and key, with lyrics or instrumental. by default gary
+writes a chord scaffold and it renders straight away; **let ACE Music plan** has
+the model compose the score first, which is freer and slower. **remix** turns
+your recording, gary's output or your own midi into a score and renders it again
+in a new style. **continue** extends a recording from its score, or from the
+audio itself.
+
+when a render has a score you get it back, with the same score window as yuey:
+edit it, transpose it, halve or double the tempo, render it again, or drag it
+into your DAW as midi. ACE Music's scores keep your project's decimal tempo where
+yuey's round it.
+
+audio continuation keeps up to 240 seconds of your source, and no score comes
+back with it. gary asks the server what it accepts before each render, so an
+older gary4local says its own limit instead of failing halfway.
+
+length is either a number of bars or **let ACE Music choose**, up to the natural
+length set in gary4local: 120 seconds unless you raise it. on continue, that
+total includes the source.
+
+the dice have 105 prompts, split by the instrumental toggle. most are adapted
+from ACE Music's own Apache-2.0 examples, credited in
+[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). ACE Music doesn't take LoRAs
+here and has no advanced fold.
+
+remixing or continuing a recording needs ACE Music's audio tools, a separate
+download in gary4local. without them gary points you to **add audio tools**
+instead of showing you the server's error.
+
+lyrics, their language, the audio source and your midi files are shared between
+ACE-Step, ACE Music and yuey, so you can try the same idea on all three. the
+ACE Music and yuey boxes show placeholder text now. the shared text box had been
+storing it without ever drawing it.
+
+pair it with gary4local v0.9.0.
+
 ## v5.1.0 - 12/15
 
 darius renders accompaniment now. the darius tab splits into two sub-tabs. **MRT3** runs
