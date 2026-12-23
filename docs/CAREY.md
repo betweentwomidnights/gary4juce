@@ -4,6 +4,8 @@
 
 carey brings the [ACE-Step](https://github.com/ace-step/ACE-Step-1.5) music generation model into gary4juce with three modes: **lego**, **complete**, and **cover**. (there's a fourth, **extract**, but it's hidden as of v5.0.0. see [extract mode](#extract-mode).) each mode uses the same underlying model family, but the backend routing and the best practices are a little different depending on what you're trying to do.
 
+this guide covers the **ACE-Step** sub-tab. **ACE Music**, the other one, works like the yuey tab, so [YUEY.md](YUEY.md) is the closer guide for it.
+
 backend repo: [ace-lego](https://github.com/betweentwomidnights/ace-lego)
 
 ---
