@@ -1,44 +1,44 @@
 {
   "channel": "preview-linux",
-  "latest_version": "5.1.0-linux-preview.1",
-  "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.1.0-linux-preview.1",
+  "latest_version": "5.2.0-linux-preview.1",
+  "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.2.0-linux-preview.1",
   "sha256": null,
-  "published_at": "2026-12-16T03:25:25Z",
+  "published_at": "2026-12-23T02:17:09Z",
   "notes": [
-    "New in the darius tab: MRT3 renders the parts you pick (bass, drums, other) to go with your recording or gary's output.",
-    "It's an offline render. To jam live, use MRTIPlug2, linked in gary4local's darius panel.",
-    "Up to four weighted styles, dice that fit the parts, and an advanced fold with seed and guidance.",
-    "MRT3 runs in gary4local v0.8.0 or on the remote backend. MRT1 keeps your own backend.",
-    "Action buttons stay in view on every tab. Pair with gary4local v0.8.0. Choose your CPU architecture and close your DAW before replacing plugin files."
+    "New in carey: an ACE Music sub-tab. Create songs, remix, and continue from the score or up to 240 seconds of audio.",
+    "Renders with a score give it back, so you can edit it or drag it into your DAW as MIDI.",
+    "Runs in gary4local v0.9.0 or on the remote backend.",
+    "To remix or continue a recording locally, press add audio tools in gary4local's ACE Music panel.",
+    "Pair with gary4local v0.9.0. Choose your CPU architecture and close your DAW before replacing plugin files."
   ],
   "artifacts": [
     {
-      "filename": "gary4juce-v5.1.0-linux-preview.1-arm64-standalone.zip",
+      "filename": "gary4juce-v5.2.0-linux-preview.1-arm64-standalone.zip",
       "architecture": "arm64",
       "format": "standalone",
-      "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/download/v5.1.0-linux-preview.1/gary4juce-v5.1.0-linux-preview.1-arm64-standalone.zip",
-      "sha256": "759b2ce4b1d1e4b74dd1f876a64098b890d435638c710bda965909f636b0183e"
+      "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/download/v5.2.0-linux-preview.1/gary4juce-v5.2.0-linux-preview.1-arm64-standalone.zip",
+      "sha256": "204b37a245362f7e55c11490b24cf4fc583a988e01ca07d8f6f4400c348dcdcd"
     },
     {
-      "filename": "gary4juce-v5.1.0-linux-preview.1-arm64-vst3.zip",
+      "filename": "gary4juce-v5.2.0-linux-preview.1-arm64-vst3.zip",
       "architecture": "arm64",
       "format": "vst3",
-      "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/download/v5.1.0-linux-preview.1/gary4juce-v5.1.0-linux-preview.1-arm64-vst3.zip",
-      "sha256": "47ce7edb03536d3874b5b037ad92537b56ba8863d91a06b448324ce1dafd4076"
+      "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/download/v5.2.0-linux-preview.1/gary4juce-v5.2.0-linux-preview.1-arm64-vst3.zip",
+      "sha256": "44efbfa4295ef70f2fd659f231d7c3d24e1712ef4c7eb5ed3ce19255b877f604"
     },
     {
-      "filename": "gary4juce-v5.1.0-linux-preview.1-x64-standalone.zip",
+      "filename": "gary4juce-v5.2.0-linux-preview.1-x64-standalone.zip",
       "architecture": "x64",
       "format": "standalone",
-      "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/download/v5.1.0-linux-preview.1/gary4juce-v5.1.0-linux-preview.1-x64-standalone.zip",
-      "sha256": "4b88a18eda4de28612e432c5da481c06e5a8f75fa400ea32b8f5716b5825b57d"
+      "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/download/v5.2.0-linux-preview.1/gary4juce-v5.2.0-linux-preview.1-x64-standalone.zip",
+      "sha256": "8b9fe8d9895dea0284182d66ad8950011fe5dab17c92ce13d7bc93a562466dfa"
     },
     {
-      "filename": "gary4juce-v5.1.0-linux-preview.1-x64-vst3.zip",
+      "filename": "gary4juce-v5.2.0-linux-preview.1-x64-vst3.zip",
       "architecture": "x64",
       "format": "vst3",
-      "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/download/v5.1.0-linux-preview.1/gary4juce-v5.1.0-linux-preview.1-x64-vst3.zip",
-      "sha256": "6cbbf29bef264d38a03daca2e66e8e20fccecfd768b1e145c62e4d00719de4f3"
+      "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/download/v5.2.0-linux-preview.1/gary4juce-v5.2.0-linux-preview.1-x64-vst3.zip",
+      "sha256": "eb020c5918154d54f91c2c6c3bbd282dd5186dff5140a8550677db2d8a24c08b"
     }
   ]
 }
