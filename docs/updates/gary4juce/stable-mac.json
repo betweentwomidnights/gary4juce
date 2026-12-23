@@ -1,15 +1,14 @@
 {
   "channel": "stable-mac",
-  "latest_version": "5.1.0-mac",
-  "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.1.0-mac",
+  "latest_version": "5.2.0-mac",
+  "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.2.0-mac",
   "sha256": null,
-  "published_at": "2026-12-16T03:03:45Z",
+  "published_at": "2026-12-23T02:33:12Z",
   "notes": [
-    "New in the darius tab: MRT3 renders the parts you pick (bass, drums, other) to go with your recording or gary's output.",
-    "It's an offline render. To jam live, use MRTIPlug2, linked in gary4local's darius panel.",
-    "Up to four weighted styles, dice that fit the parts, and an advanced fold with seed and guidance.",
-    "MRT3 runs in gary4local v0.8.0 or on the remote backend. MRT1 keeps your own backend.",
-    "Action buttons stay in view on every tab. Pair with gary4local v0.8.0.",
+    "New in carey: an ACE Music sub-tab. Create songs, remix, and continue from the score or up to 240 seconds of audio.",
+    "Renders with a score give it back, so you can edit it or drag it into your DAW as MIDI.",
+    "Runs in gary4local v0.9.0 or on the remote backend.",
+    "To remix or continue a recording locally, press add audio tools in gary4local's ACE Music panel.",
     "Close your DAW and the standalone app before replacing files with a downloaded update."
   ]
 }
