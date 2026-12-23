@@ -108,7 +108,7 @@ public:
         editor.setMultiLine(true);
         editor.setReturnKeyStartsNewLine(true);
         editor.setScrollbarsShown(true);
-        editor.setPlaceholderText("write the lyrics to retain or generate");
+        editor.setPlaceholderText("write lyrics here, one line per phrase...");
         editor.setText(initialText, juce::dontSendNotification);
         addAndMakeVisible(editor);
 
@@ -215,9 +215,11 @@ YueyUI::YueyUI(Model modelIn)
         editor->setMultiLine(false);
         editor->setReturnKeyStartsNewLine(false);
         editor->setScrollbarsShown(false);
-        editor->setPlaceholderText("describe the song or reinterpretation");
         addToContent(*editor);
     }
+    createPromptEditor.setPlaceholderText("describe the song to generate...");
+    remixPromptEditor.setPlaceholderText("describe the remix style...");
+    continuePromptEditor.setPlaceholderText("describe where the song should go next...");
     createPromptEditor.onTextChange = [this]()
     {
         if (onPromptChanged) onPromptChanged(SubTab::Create, createPromptEditor.getText());
@@ -468,8 +470,9 @@ YueyUI::YueyUI(Model modelIn)
     addToContent(scoreContinuationButton);
     audioContinuationButton.setButtonText("audio continuation");
     audioContinuationButton.setTooltip(isAceMusic()
-        ? "keep the source audio and append new audio to it; the source can be up to 40 seconds"
-        : "carry semantic audio forward for stronger continuity; the complete result is reconstructed and may lose fidelity");
+        ? "keep the source audio and append new audio to it; the source can be up to "
+            + juce::String(juce::roundToInt(kAceMusicMaximumAudioSourceSeconds)) + " seconds"
+        : juce::String("carry semantic audio forward for stronger continuity; the complete result is reconstructed and may lose fidelity"));
     audioContinuationButton.onClick = [this]() { setContinuationMethod(ContinuationMethod::Audio); };
     addToContent(audioContinuationButton);
 
@@ -1688,7 +1691,7 @@ void YueyUI::openPromptPopout(PromptTarget target)
         : juce::String("continuation prompt");
     auto* content = new TextPopoutContent(
         heading,
-        source->getText(), "describe the music in detail",
+        source->getText(), source->getTextToShowWhenEmpty(),
         [safeThis, target](const juce::String& text)
         {
             if (safeThis == nullptr) return;

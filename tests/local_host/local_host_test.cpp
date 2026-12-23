@@ -232,7 +232,7 @@ int main() {
                 case Service::Foundation: return "https://g4l.thecollabagepatch.com/foundation" + endpoint;
                 case Service::SA3:        return "https://g4l.thecollabagepatch.com/sa3" + endpoint;
                 case Service::Yuey:       return "https://g4l.thecollabagepatch.com/yuey" + endpoint;
-                case Service::AceMusic:   return juce::String();
+                case Service::AceMusic:   return "https://g4l.thecollabagepatch.com/acemusic" + endpoint;
                 default:                  return "https://g4l.thecollabagepatch.com" + endpoint;
             }
         };

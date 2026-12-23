@@ -8,6 +8,7 @@
 */
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "Yuey/AceMusicPrompts.h"
 #include "Utils/GenerationMetadata.h"
 #include "PluginEditorJerryHelpers.h"
 #include "PluginEditorTerryHelpers.h"
@@ -949,6 +950,7 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
     terryHelpButton("terry help", juce::DrawableButton::ImageFitted),
     dariusHelpButton("darius help", juce::DrawableButton::ImageFitted),
     yueyHelpButton("yuey help", juce::DrawableButton::ImageFitted),
+    aceMusicHelpButton("ace music help", juce::DrawableButton::ImageFitted),
     foundationHelpButton("foundation help", juce::DrawableButton::ImageFitted),
     uploadButton("Upload", juce::DrawableButton::ImageFitted)
 
@@ -2308,6 +2310,13 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
             juce::URL("https://github.com/betweentwomidnights/yuey.cpp").launchInDefaultBrowser();
         };
         addAndMakeVisible(yueyHelpButton);
+
+        aceMusicHelpButton.setImages(helpIcon.get());
+        aceMusicHelpButton.setTooltip("learn more about ACE Music");
+        aceMusicHelpButton.onClick = [this]() {
+            juce::URL("https://acemusic.ai").launchInDefaultBrowser();
+        };
+        addChildComponent(aceMusicHelpButton);
 
         // foundation help button
         foundationHelpButton.setImages(helpIcon.get());
@@ -6285,9 +6294,13 @@ void Gary4juceAudioProcessorEditor::setupAceMusicUI()
     };
     ui.onMidiFile = [this](YueyUI::MidiLane lane, const juce::File& file) { loadYueyMidiFile(lane, file); };
     ui.onMidiCleared = [this](YueyUI::MidiLane lane) { clearYueyMidi(lane); };
-    ui.onDice = [this](YueyUI::SubTab)
+    ui.onDice = [this](YueyUI::SubTab tab)
     {
-        setAceMusicPrompt(pickAceMusicDicePrompt(aceMusicUI->getCreatePrompt()));
+        // Create has its own instrumental toggle; remix and continue share one.
+        const bool instrumental = tab == YueyUI::SubTab::Create ? aceMusicUI->getCreateInstrumental()
+                                                                : aceMusicUI->getRemixInstrumental();
+        setAceMusicPrompt(ace_music_prompts::pick(instrumental, aceMusicUI->getCreatePrompt(),
+                                                  juce::Random::getSystemRandom()));
         persistEditorState();
     };
     ui.onCreate = [this]() { sendToAceMusic(); };
@@ -6320,6 +6333,7 @@ void Gary4juceAudioProcessorEditor::showCareySubTab(bool showCarey)
 {
     careySubTabStep.setVisible(showCarey);
     careySubTabMusic.setVisible(showCarey);
+    aceMusicHelpButton.setVisible(showCarey && careyShowsAceMusic);
     careySubTabStep.setButtonStyle(careyShowsAceMusic ? CustomButton::ButtonStyle::Inactive
                                                     : CustomButton::ButtonStyle::Standard);
     careySubTabMusic.setButtonStyle(careyShowsAceMusic ? CustomButton::ButtonStyle::Standard
@@ -7724,9 +7738,10 @@ double Gary4juceAudioProcessorEditor::getCurrentModelInputLimit() const
             {
                 if (aceMusicUI->getMidiSourceSelected())
                     return 0.0;
-                // Appending to the audio takes far less of it than transcribing does.
+                // Appending to the audio takes less of it than transcribing does.
                 return aceMusicUI->getCurrentSubTab() == YueyUI::SubTab::Continue
-                    && aceMusicUI->getContinuationMethod() == YueyUI::ContinuationMethod::Audio ? 40.0 : 600.0;
+                    && aceMusicUI->getContinuationMethod() == YueyUI::ContinuationMethod::Audio
+                    ? YueyUI::kAceMusicMaximumAudioSourceSeconds : 600.0;
             }
             return audioProcessor.getIsUsingLocalhost()
             ? CareyUI::kLocalMaximumDurationSeconds : CareyUI::kRemoteMaximumDurationSeconds;
@@ -9887,9 +9902,11 @@ void Gary4juceAudioProcessorEditor::layoutModelSection(juce::Rectangle<int> sect
     if (currentTab == ModelTab::Carey)
     {
         auto row = tabSectionBounds.removeFromTop(24);
-        auto buttons = row.reduced(row.getWidth() / 4, 1);
+        auto buttons = row.reduced(row.getWidth() / 6, 1);  // leaves room for the help icon beside the name
         careySubTabStep.setBounds(buttons.removeFromLeft(buttons.getWidth() / 2).reduced(2, 0));
         careySubTabMusic.setBounds(buttons.reduced(2, 0));
+        aceMusicHelpButton.setBounds(careySubTabMusic.getRight() - 22, careySubTabMusic.getBounds().getCentreY() - 10, 20, 20);
+        aceMusicHelpButton.toFront(false);
     }
 
     // Model controls area (below tabs + optional sub-tab row)

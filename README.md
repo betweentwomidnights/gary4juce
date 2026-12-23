@@ -353,7 +353,9 @@ Learn more: https://github.com/facebookresearch/audiocraft
 
 ### carey tab
 
-carey uses ACE-Step.
+carey has two sub-tabs: **ACE-Step**, and **ACE Music**, which runs
+[ACE Music](https://acemusic.ai) v1 Flash. the rest of this section is about
+ACE-Step.
 
 - **lego** - generate vocals/backing vocals over your audio
 - **complete** - extend audio into a full continuation
@@ -528,6 +530,7 @@ verification.
 - **stable-audio-open-small:** Stability AI
 - **foundation-1:** RoyalCities ([model](https://huggingface.co/RoyalCities/Foundation-1), [tools](https://github.com/RoyalCities/RC-stable-audio-tools))
 - **ace-step:** ACE-Step team ([repo](https://github.com/ace-step/ACE-Step-1.5))
+- [ACE Music](https://acemusic.ai) v1 Flash: TimeDomain ([model](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash))
 - **melodyflow:** Meta AI / Audiocraft team
 - **magenta-realtime:** Google Magenta team
 - **stems.cpp:** tinycrops ([repo](https://github.com/betweentwomidnights/stems.cpp)), the native runtime behind the stem separator
@@ -576,6 +579,8 @@ licenses:
 - foundation-1:
   [Stability AI Community License](https://huggingface.co/RoyalCities/Foundation-1)
 - ace-step 1.5: [MIT](https://github.com/ace-step/ACE-Step-1.5)
+- [ACE Music](https://acemusic.ai) v1 Flash:
+  [Community License](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE)
 - melodyflow:
   [MIT code and CC-BY-NC-4.0 weights](https://huggingface.co/facebook/melodyflow-t24-30secs)
 - magenta-realtime: [Apache-2.0 code](https://github.com/magenta/magenta-realtime);

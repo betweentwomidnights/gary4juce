@@ -483,7 +483,6 @@ private:
     void applyAceMusicPlanMetadata(const juce::String& abc);
     void updateAceMusicEnablementSnapshot();
     void setAceMusicPrompt(const juce::String& text);
-    static juce::String pickAceMusicDicePrompt(const juce::String& current);
     juce::var saveAceMusicState() const;
     void restoreAceMusicState(const juce::var& saved);
     // The lyrics carey, yuey and ACE Music share.
@@ -625,7 +624,8 @@ private:
                         const juce::String& json,
                         ActiveOp operation,
                         const juce::String& activity,
-                        std::optional<double> naturalSourceSeconds = std::nullopt);
+                        std::optional<double> naturalSourceSeconds = std::nullopt,
+                        double audioSourceSeconds = 0.0);
     void updateYueyEnablementSnapshot();
     void applyYueyPlanMetadata(const juce::String& abc);
     // symbolicMode and adoptPlan are for a score that came from a MIDI file: it conditions with its
@@ -1220,7 +1220,7 @@ private:
 
     // Help icons
     std::unique_ptr<juce::Drawable> helpIcon;
-    juce::DrawableButton garyHelpButton, jerryHelpButton, terryHelpButton, dariusHelpButton, foundationHelpButton, sa3HelpButton, yueyHelpButton;
+    juce::DrawableButton garyHelpButton, jerryHelpButton, terryHelpButton, dariusHelpButton, foundationHelpButton, sa3HelpButton, yueyHelpButton, aceMusicHelpButton;
     // foundationHelpButton is reused — visible when Jerry sub-tab is Foundation
 
     // Allow an extended grace period when we're at 0% but still receiving polls

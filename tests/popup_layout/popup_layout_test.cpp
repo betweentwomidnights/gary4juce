@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <JuceHeader.h>
 #include "../../Source/PluginEditor.h"
+#include "../../Source/Yuey/AceMusicPrompts.h"
 #include <iostream>
 
 namespace {
@@ -40,7 +41,57 @@ void dispatch()
 }
 }
 
-struct PopupLayoutTest { static int run(const juce::File&); static void barCounts(Gary4juceAudioProcessorEditor&, const juce::File&); };
+struct PopupLayoutTest { static int run(const juce::File&); static void barCounts(Gary4juceAudioProcessorEditor&, const juce::File&);
+                         static void emptyBoxes(Gary4juceAudioProcessorEditor&, const juce::File&); };
+// An empty box says what goes in it, on every tab that takes a prompt.
+void PopupLayoutTest::emptyBoxes(Gary4juceAudioProcessorEditor& editor, const juce::File& root)
+{
+    using Tab = Gary4juceAudioProcessorEditor::ModelTab;
+    const auto visit = [&](juce::Component& ui, const juce::String& name)
+    {
+        int boxes = 0;
+        for (auto* child : ui.getChildren())
+            if (auto* viewport = dynamic_cast<juce::Viewport*>(child))
+                viewport->setViewPosition(0, 0);
+        const std::function<void(juce::Component&)> search = [&](juce::Component& parent)
+        {
+            for (auto* child : parent.getChildren())
+            {
+                if (!child->isVisible()) continue;
+                if (auto* box = dynamic_cast<CustomTextEditor*>(child))
+                {
+                    ++boxes;
+                    box->setText({}, juce::dontSendNotification);
+                    if (box->getTextToShowWhenEmpty().isEmpty()) std::cout << name << " has an unlabelled box\n";
+                    check(box->getTextToShowWhenEmpty().isNotEmpty(), "an empty box shows what goes in it");
+                }
+                else search(*child);
+            }
+        };
+        search(ui);
+        check(boxes > 0, "the tab has a box to type in");
+        snapshot(editor, root.getChildFile("empty-" + name + ".png"));
+    };
+    for (const bool ace : { true, false })
+        for (const auto tab : { YueyUI::SubTab::Create, YueyUI::SubTab::Remix, YueyUI::SubTab::Continue })
+        {
+            editor.careyShowsAceMusic = ace;
+            editor.switchToTab(ace ? Tab::Carey : Tab::Yuey);
+            auto& ui = ace ? *editor.aceMusicUI : *editor.yueyUI;
+            ui.setCurrentSubTab(tab);
+            editor.resized();
+            visit(ui, juce::String(ace ? "ace-music-" : "yuey-") + juce::String((int) tab));
+        }
+    editor.careyShowsAceMusic = false;
+    editor.switchToTab(Tab::Carey);
+    for (const auto tab : { CareyUI::SubTab::Lego, CareyUI::SubTab::Continue, CareyUI::SubTab::Cover,
+                            CareyUI::SubTab::Generate, CareyUI::SubTab::Complete })
+    {
+        editor.careyUI->setCurrentSubTab(tab);
+        editor.resized();
+        visit(*editor.careyUI, "ace-step-" + juce::String((int) tab));
+    }
+}
 // The vocal and length rows are the tightest on these tabs. Checked in the editor itself, since
 // its margins and the tab's scrollbar decide how much of each row is left.
 void PopupLayoutTest::barCounts(Gary4juceAudioProcessorEditor& editor, const juce::File& root)
@@ -112,6 +163,12 @@ void PopupLayoutTest::barCounts(Gary4juceAudioProcessorEditor& editor, const juc
             };
             visit(ui);
             check(found == (create ? 6 : 4), "both rows show all their controls");
+            const auto& help = editor.aceMusicHelpButton;
+            const auto tab = editor.careySubTabMusic.getBounds();
+            check(help.isVisible() == ace, "the ACE Music help icon shows with ACE Music only");
+            check(!ace || (tab.contains(help.getBounds()) && help.getX() >= tab.getCentreX()
+                           + juce::GlyphArrangement::getStringWidthInt(juce::Font(Theme::Fonts::Body), "ACE Music") / 2),
+                  "the ACE Music help icon sits on its tab, clear of the name");
             const auto name = juce::String(ace ? "ace" : "yuey") + (create ? "-create" : "-continue");
             snapshot(editor, root.getChildFile(name + "-top.png"));
             for (auto* child : ui.getChildren())
@@ -136,6 +193,27 @@ int PopupLayoutTest::run(const juce::File& root)
         check(!editor.yueyMidiButton.isVisible() && !editor.yueyScoreButton.isVisible(),
               "no score handles over an empty output");
         barCounts(editor, root);
+        emptyBoxes(editor, root);
+        for (const auto tab : { YueyUI::SubTab::Create, YueyUI::SubTab::Remix })
+            for (const bool instrumental : { true, false })
+            {
+                // The other tab's toggle is set the other way, so reading the wrong one shows.
+                const bool create = tab == YueyUI::SubTab::Create;
+                editor.aceMusicUI->setCreateInstrumental(create == instrumental);
+                editor.aceMusicUI->setRemixInstrumental(create != instrumental);
+                bool matches = true;
+                for (int i = 0; i < 20; ++i)
+                {
+                    editor.aceMusicUI->onDice(tab);
+                    const auto rolled = editor.aceMusicUI->getCreatePrompt();
+                    bool found = false;
+                    if (instrumental) { for (const auto* prompt : ace_music_prompts::instrumental) found |= rolled == prompt; }
+                    else              { for (const auto* prompt : ace_music_prompts::vocal) found |= rolled == prompt; }
+                    matches &= found;
+                }
+                check(matches, "the ACE Music dice follow their tab's instrumental toggle");
+            }
+        editor.aceMusicUI->setCreatePrompt({});
         juce::AudioBuffer<float> tone(1, 4800);
         tone.clear();
         const auto fixture = root.getChildFile("source.wav");

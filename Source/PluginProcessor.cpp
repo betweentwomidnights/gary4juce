@@ -307,9 +307,6 @@ juce::String Gary4juceAudioProcessor::buildServiceUrl(bool usingLocalhost, const
             + juce::String(getLocalServicePort(service)) + endpoint;
     }
 
-    // ACE Music is installed as a local service.
-    if (service == ServiceType::AceMusic)
-        return {};
     // Remote backend
     switch (service)
     {
@@ -323,6 +320,8 @@ juce::String Gary4juceAudioProcessor::buildServiceUrl(bool usingLocalhost, const
             return "https://g4l.thecollabagepatch.com/yuey" + endpoint;
         case ServiceType::Darius:
             return "https://g4l.thecollabagepatch.com/darius" + endpoint;
+        case ServiceType::AceMusic:
+            return "https://g4l.thecollabagepatch.com/acemusic" + endpoint;
         default:
             return "https://g4l.thecollabagepatch.com" + endpoint;
     }

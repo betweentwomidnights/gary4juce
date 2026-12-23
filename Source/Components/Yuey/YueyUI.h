@@ -28,6 +28,9 @@ class YueyUI final : public juce::Component
 public:
     enum class Model { Yuey, AceMusic };
     enum class SubTab { Create = 0, Remix, Continue };
+    // The longest source ACE Music's audio continuation takes. An older server takes less
+    // and is asked before each render.
+    static constexpr double kAceMusicMaximumAudioSourceSeconds = 240.0;
     enum class ContinuationMethod { Score = 0, Audio };
 
     explicit YueyUI(Model model = Model::Yuey);

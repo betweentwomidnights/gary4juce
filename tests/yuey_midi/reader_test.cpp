@@ -9,6 +9,7 @@
 //
 // Needs the JUCE build (see build-reader-test.cmd): it links against the plugin's shared code.
 
+#include "../../Source/Yuey/AceMusicPrompts.h"
 #include "../../Source/Yuey/YueyMidiImport.h"
 #include "../../Source/Yuey/YueyScoreTempo.h"
 
@@ -188,6 +189,57 @@ void alcCases(const juce::File& temp, const juce::File& fixtures)
 }
 }  // namespace
 
+// The tab sets the tempo, key and length, so a prompt must not argue with them, and each pool
+// has to match the instrumental toggle it is rolled for.
+void acePromptCases()
+{
+    juce::StringArray seen;
+    const auto common = [&seen](const juce::String& prompt)
+    {
+        const auto start = "'" + prompt.substring(0, 40) + "' ";
+        check(!seen.contains(prompt), start + "appears once");
+        seen.add(prompt);
+        check(prompt.length() >= 60 && prompt.length() <= 400, start + "is a sentence or two");
+        check(prompt.containsOnly(" !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"),
+              start + "is plain text");
+        for (const auto* word : { "bpm", "hz", " major", " minor", "minutes", "second mark" })
+            check(!prompt.containsIgnoreCase(word), start + "leaves out " + word);
+    };
+    for (const auto* prompt : ace_music_prompts::instrumental)
+    {
+        common(prompt);
+        const juce::String text(prompt);
+        check(text.containsIgnoreCase("instrumental") || text.containsIgnoreCase("soundtrack"), "says it is instrumental: " + text.substring(0, 40));
+        for (const auto* word : { "vocal", " sing", "choir", "rap ", "gang shout", "lyric" })
+            check(!text.replace("single", "").containsIgnoreCase(word), text.substring(0, 40) + " has no " + word);
+    }
+    for (const auto* prompt : ace_music_prompts::vocal)
+    {
+        common(prompt);
+        const juce::String text(prompt);
+        check(text.containsIgnoreCase("vocal") || text.containsIgnoreCase("voice") || text.containsIgnoreCase("baritone"),
+              "says who sings: " + text.substring(0, 40));
+    }
+    juce::Random random(7);
+    juce::String last;
+    bool repeated = false, mixed = false;
+    for (int i = 0; i < 2000; ++i)
+    {
+        const bool wantInstrumental = (i / 100) % 2 == 0;
+        const auto next = ace_music_prompts::pick(wantInstrumental, last, random);
+        repeated |= next == last;
+        bool fromPool = false;
+        if (wantInstrumental) { for (const auto* prompt : ace_music_prompts::instrumental) fromPool |= next == prompt; }
+        else                  { for (const auto* prompt : ace_music_prompts::vocal) fromPool |= next == prompt; }
+        mixed |= !fromPool;
+        last = next;
+    }
+    check(!repeated, "a roll never repeats the prompt in the field");
+    check(!mixed, "a roll comes from the pool the instrumental toggle asks for");
+    std::cout << std::size(ace_music_prompts::instrumental) << " instrumental and "
+              << std::size(ace_music_prompts::vocal) << " vocal prompts\n";
+}
+
 int main(int argc, char** argv)
 {
     const juce::File downloads = argc > 1 ? juce::File(argv[1]) : juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile("Downloads");
@@ -356,6 +408,7 @@ int main(int argc, char** argv)
         }
     }
 
+    acePromptCases();
     temp.deleteRecursively();
     std::cout << checks << " checks, " << failures << " failed\n";
     return failures == 0 ? 0 : 1;

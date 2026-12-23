@@ -548,7 +548,7 @@ bool Gary4juceAudioProcessorEditor::isServiceReachable(ServiceType service) cons
 {
     if (audioProcessor.getIsUsingLocalhost())
         return isLocalServiceOnline(service);
-    return service != ServiceType::AceMusic && isConnected;
+    return isConnected;
 }
 
 void Gary4juceAudioProcessorEditor::resetLocalServiceHealthSnapshot()
@@ -872,6 +872,22 @@ void Gary4juceAudioProcessorEditor::handleGenerationFailure(const juce::String& 
     DBG("Generation failed: " + reason);
 
     resetGenerationStateAfterTerminalResult();
+
+    // What acemusic-server says when it was started without the tools that
+    // remix, score continuation and audio continuation use.
+    if (reason.contains("native transcriber and model are required")
+        || reason.contains("raw audio requires semantic model"))
+    {
+        const bool local = audioProcessor.getIsUsingLocalhost();
+        showStatusMessage("ACE Music needs its audio tools to use a recording", 6000);
+        showGaryNotice("ACE Music audio tools",
+                       local ? "Remixing or continuing a recording needs ACE Music's audio tools.\n\n"
+                               "In gary4local, open ACE Music and choose \"add audio tools\", then restart ACE Music. "
+                               "Generating from a prompt or midi works without them."
+                             : "This ACE Music server isn't set up to use recordings. "
+                               "Generating from a prompt or midi still works.");
+        return;
+    }
 
     // Show error message
     showStatusMessage(reason, 5000);

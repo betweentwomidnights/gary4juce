@@ -33,6 +33,19 @@ bundled.
 The Apache 2.0 license text is included as `YuE-Apache-2.0.txt` in binary
 release packages.
 
+## ACE Music example prompts
+
+Most of the prompts in `Source/Yuey/AceMusicPrompts.h` are adapted from the
+example prompts in ACE Music V1 Flash's `acemusic/data/examples.json`, published
+under Apache License 2.0. We selected, shortened and reworded them, and removed
+tempos, keys, lengths and artist names.
+
+- Upstream source: https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/9354d79f0c4bb25ceb14e4a96ebf69d5f9c74c3c/acemusic/data/examples.json
+- License: https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/9354d79f0c4bb25ceb14e4a96ebf69d5f9c74c3c/LICENSE
+
+This is the same Apache 2.0 text included as `YuE-Apache-2.0.txt` in binary
+release packages.
+
 ## stems.cpp ABI header
 
 `Source/Stems/libstems_v1.h` is vendored from stems.cpp v0.1.5 under the MIT

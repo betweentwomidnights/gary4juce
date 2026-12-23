@@ -3,6 +3,7 @@
 
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
+#include "Yuey/AceMusicPrompts.h"
 #include "Yuey/YueyScoreTempo.h"
 #include "Components/Yuey/YueyStylePrompts.h"
 
@@ -890,23 +891,8 @@ namespace
 constexpr double kAceMusicMaximumSeconds = 600.0;
 // What the server lets a natural length run to when it does not say.
 constexpr double kAceMusicNaturalCeiling = 120.0;
-// The most source audio the audio continuation takes.
-constexpr double kAceMusicContinuationSourceSeconds = 40.0;
-
-constexpr const char* aceMusicPrompts[] = {
-    "Late-night jazz trio with brushed snare, walking upright bass and warm piano voicings. Start the swing groove on the first downbeat.",
-    "Motorik indie rock with clean interlocking guitars, melodic bass and dry live drums. Add a brighter guitar harmony in the second section.",
-    "Dusty boom bap with a syncopated kick, crisp snare and chopped electric piano. Keep the bass in the pocket and leave space in the verse.",
-    "French house groove with filtered funk guitar, rubbery bass and a steady four-on-the-floor kick. Open up the filter for the chorus.",
-    "Dub reggae with a deep melodic bass line, offbeat organ and rimshot. Leave room around the beat for short tape echoes.",
-    "Dream pop with chorus guitar, soft drum machine and hazy analog pads. Bring in a countermelody as the arrangement opens up.",
-    "Broken-beat soul with Rhodes, syncopated live drums and warm electric bass. Let the chords turn over on clear bar lines.",
-    "Minimal synthwave with an arpeggiated bass, gated snare and a clear lead motif. Build a second layer over the same pulse.",
-    "Chamber folk with fingerpicked acoustic guitar, pizzicato cello and hand percussion. Introduce the rhythm immediately and keep a steady pace.",
-    "Cinematic downtempo with felt piano, low strings and a sparse kick. Build from a simple repeated motif to wider chord voicings.",
-    "Afrobeat with interlocking clean guitar, live percussion, melodic bass and short horn answers. Let the groove lead the arrangement.",
-    "Liquid drum and bass with soft electric piano, rounded sub bass and a rolling breakbeat. Keep the drums tight under the changing chords."
-};
+// The most source audio the audio continuation takes when the server does not say.
+constexpr double kAceMusicOlderAudioSourceSeconds = 40.0;
 
 void setAceMusicLength(juce::DynamicObject& payload, double seconds)
 {
@@ -953,16 +939,6 @@ void Gary4juceAudioProcessorEditor::setAceMusicPrompt(const juce::String& text)
     aceMusicUI->setRemixPrompt(text);
     aceMusicUI->setContinuePrompt(text);
     updateAceMusicEnablementSnapshot();
-}
-
-juce::String Gary4juceAudioProcessorEditor::pickAceMusicDicePrompt(const juce::String& current)
-{
-    const int count = static_cast<int>(std::size(aceMusicPrompts));
-    auto& random = juce::Random::getSystemRandom();
-    int pick = random.nextInt(count);
-    if (current == aceMusicPrompts[pick])
-        pick = (pick + 1 + random.nextInt(count - 1)) % count;
-    return aceMusicPrompts[pick];
 }
 
 juce::var Gary4juceAudioProcessorEditor::saveAceMusicState() const
@@ -1167,10 +1143,11 @@ void Gary4juceAudioProcessorEditor::sendToAceMusic()
         return;
     }
     const double sourceSeconds = static_cast<double>(reader->lengthInSamples) / reader->sampleRate;
-    if (continuingAudio && (sourceSeconds > kAceMusicContinuationSourceSeconds || reader->numChannels > 2))
+    if (continuingAudio && (sourceSeconds > YueyUI::kAceMusicMaximumAudioSourceSeconds || reader->numChannels > 2))
     {
-        showStatusMessage("audio continuation needs a mono or stereo source up to 40 seconds - "
-                          "crop it, or continue from the score", 6000);
+        showStatusMessage("audio continuation needs a mono or stereo source up to "
+                          + juce::String(juce::roundToInt(YueyUI::kAceMusicMaximumAudioSourceSeconds))
+                          + " seconds - crop it, or continue from the score", 6000);
         return;
     }
     const double addedSeconds = continuingAudio && !aceMusicJob.naturalLength ? aceMusicJob.bars * barSeconds : 0.0;
@@ -1205,7 +1182,8 @@ void Gary4juceAudioProcessorEditor::sendToAceMusic()
         setAceMusicLength(*payload, sourceSeconds + addedSeconds);
     submitSongJson("/continue", juce::JSON::toString(juce::var(payload.get())),
                    ActiveOp::AceMusicContinue, "continuing from source audio",
-                   aceMusicJob.naturalLength ? std::optional<double>(sourceSeconds) : std::nullopt);
+                   aceMusicJob.naturalLength ? std::optional<double>(sourceSeconds) : std::nullopt,
+                   sourceSeconds);
 }
 
 // The second step of a remix or score continuation, and the only one for midi:
@@ -1261,7 +1239,8 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
                                                    const juce::String& json,
                                                    ActiveOp operation,
                                                    const juce::String& activity,
-                                                   std::optional<double> naturalSourceSeconds)
+                                                   std::optional<double> naturalSourceSeconds,
+                                                   double audioSourceSeconds)
 {
     const bool aceMusic = isAceMusicOp(operation);
     if (aceMusic)
@@ -1274,6 +1253,7 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
     const bool needsValidatedPlanning = aceMusic && requestObject
         && static_cast<bool>(requestObject->getProperty("generate_score"));
     const auto propsUrl = aceMusic ? getServiceUrl(service, "/props") : juce::String();
+    const bool usingLocalhost = audioProcessor.getIsUsingLocalhost();
     setActiveOp(operation);
     isGenerating = true;
     isCurrentlyQueued = true;
@@ -1294,7 +1274,8 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
     auto* editor = this;
 
     juce::Thread::launch([asyncAlive, editor, generationToken, requestUrl, propsUrl, json, activity, name,
-                          needsValidatedPlanning, naturalSourceSeconds, request, endpoint]()
+                          usingLocalhost, needsValidatedPlanning, naturalSourceSeconds, audioSourceSeconds,
+                          request, endpoint]()
     {
         juce::String responseText;
         juce::String validationError;
@@ -1323,14 +1304,24 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
                         const auto declaredCeiling = static_cast<double>(object->getProperty("natural_max_seconds"));
                         if (declaredCeiling >= kAceMusicNaturalCeiling && declaredCeiling <= kAceMusicMaximumSeconds)
                             naturalCeiling = reportedCeiling = declaredCeiling;
+                        const auto declaredSource = static_cast<double>(object->getProperty("audio_source_max_seconds"));
+                        const auto sourceLimit = declaredSource > 0.0 ? declaredSource : kAceMusicOlderAudioSourceSeconds;
+                        if (audioSourceSeconds > sourceLimit)
+                            validationError = "this ACE Music server continues up to "
+                                + juce::String(juce::roundToInt(sourceLimit)) + " seconds of audio - "
+                                + (usingLocalhost && declaredSource <= 0.0
+                                    ? "update it in gary4local, or continue from the score"
+                                    : "crop it, or continue from the score");
                     }
                 }
             }
-            if (naturalSourceSeconds && durationSupported && planningSupported)
+            if (naturalSourceSeconds && durationSupported && planningSupported && validationError.isEmpty())
             {
                 const auto source = *naturalSourceSeconds;
                 if (naturalCeiling - source < 0.08)
-                    validationError = "raise the natural length limit in gary4local or choose fixed bars";
+                    validationError = usingLocalhost
+                        ? "raise the natural length limit in gary4local or choose fixed bars"
+                        : "that source is too long for natural length - choose fixed bars";
                 else if (auto* object = request.getDynamicObject())
                 {
                     // Reserve the final quarter of the new audio budget for the ending.
@@ -1348,7 +1339,7 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
         catch (...) {}
 
         juce::MessageManager::callAsync([asyncAlive, editor, generationToken,
-                                         responseText, statusCode, activity, name, durationSupported, planningSupported,
+                                         responseText, statusCode, activity, name, usingLocalhost, durationSupported, planningSupported,
                                          naturalSourceSeconds, request, endpoint, validationError, reportedCeiling]()
         {
             const auto alive = asyncAlive.lock();
@@ -1376,7 +1367,8 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
             }
             if (statusCode >= 200 && statusCode < 300 && !durationSupported)
             {
-                fail("update ACE Music to v0.1.5 in gary4local");
+                fail(usingLocalhost ? "update ACE Music to v0.1.5 in gary4local"
+                                    : "the remote ACE Music server is out of date");
                 return;
             }
             if (statusCode >= 200 && statusCode < 300 && !planningSupported)
@@ -2490,7 +2482,7 @@ public:
         promptEditor.setMultiLine(false);
         promptEditor.setReturnKeyStartsNewLine(false);
         promptEditor.setScrollbarsShown(false);
-        promptEditor.setPlaceholderText("describe the song or reinterpretation");
+        promptEditor.setPlaceholderText("describe the style of the render...");
         promptEditor.setText(initialPrompt, juce::dontSendNotification);
         addAndMakeVisible(promptEditor);
 
@@ -3070,7 +3062,8 @@ void Gary4juceAudioProcessorEditor::openYueyScoreEditor()
             if (editor == nullptr)
                 return {};
             if (aceMusic)
-                return pickAceMusicDicePrompt(current);
+                return ace_music_prompts::pick(editor->aceMusicUI != nullptr && editor->aceMusicUI->getCreateInstrumental(),
+                                               current, juce::Random::getSystemRandom());
             // The render below is a create-style job, so it rolls from create's pool.
             return editor->pickYueyDicePrompt(editor->currentYueyCreateInstrumental, current, problem);
         },
