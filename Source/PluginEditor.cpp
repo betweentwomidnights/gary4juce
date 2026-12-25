@@ -332,7 +332,9 @@ void Gary4juceAudioProcessorEditor::restorePersistentState(const juce::String& j
     currentJerryFinetuneRepo = readString("jerryFinetuneRepo", currentJerryFinetuneRepo);
     currentJerryFinetuneCheckpoint = readString("jerryFinetuneCheckpoint", currentJerryFinetuneCheckpoint);
     currentJerryIsFinetune = readBool("jerryIsFinetune", currentJerryIsFinetune);
-    currentJerrySamplerType = readString("jerrySampler", currentJerrySamplerType);
+    // Older projects can hold a finetune saved with the standard model's pingpong.
+    currentJerrySamplerType = JerryUI::samplerForModel(
+        readString("jerrySampler", currentJerrySamplerType), currentJerryIsFinetune);
     preferredJerryModelKey = currentJerryModelKey;
     preferredJerryFinetuneRepo = currentJerryFinetuneRepo;
     preferredJerryFinetuneCheckpoint = currentJerryFinetuneCheckpoint;

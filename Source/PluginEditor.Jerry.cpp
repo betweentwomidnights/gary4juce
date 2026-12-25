@@ -445,8 +445,10 @@ void Gary4juceAudioProcessorEditor::handleJerryModelsResponse(const juce::String
                 desiredIndex = 0;
 
             jerryUI->setSelectedModel(desiredIndex);
-            if (desiredSampler.isNotEmpty())
-                jerryUI->setSelectedSamplerType(desiredSampler);
+            // On a fresh instance desiredSampler is only the standard model's default,
+            // and the backend may already have a finetune loaded.
+            jerryUI->setSelectedSamplerType(
+                JerryUI::samplerForModel(desiredSampler, isFinetune[desiredIndex]));
             currentJerryModelIndex = desiredIndex;
             currentJerryModelKey = modelKeys[desiredIndex];
             currentJerryModelType = modelTypes[desiredIndex];

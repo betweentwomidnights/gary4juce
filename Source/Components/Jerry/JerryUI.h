@@ -72,6 +72,14 @@ public:
     int getSelectedModelIndex() const;
     juce::String getSelectedModelKey() const;
     bool getSelectedModelIsFinetune() const;
+    // The sampler to use for a model: finetunes take euler or dpmpp, and only the
+    // standard (ARC-distilled) model takes pingpong. Anything else becomes the default.
+    static juce::String samplerForModel(const juce::String& samplerType, bool isFinetune)
+    {
+        if (!isFinetune)
+            return "pingpong";
+        return samplerType == "euler" ? "euler" : "dpmpp";
+    }
     juce::String getSelectedSamplerType() const;
     void setSelectedSamplerType(const juce::String& samplerType);
 

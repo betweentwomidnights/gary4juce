@@ -42,7 +42,48 @@ void dispatch()
 }
 
 struct PopupLayoutTest { static int run(const juce::File&); static void barCounts(Gary4juceAudioProcessorEditor&, const juce::File&);
-                         static void emptyBoxes(Gary4juceAudioProcessorEditor&, const juce::File&); };
+                         static void emptyBoxes(Gary4juceAudioProcessorEditor&, const juce::File&);
+                         static void jerrySamplers(); };
+// Only the standard SAOS model takes pingpong; a finetune must be sent euler or dpmpp.
+void PopupLayoutTest::jerrySamplers()
+{
+    const auto models = [](const char* active)
+    {
+        return juce::String(R"({"model_details":{
+            "standard_saos":{"source":"stabilityai/stable-audio-open-small","type":"standard"},
+            "kick":{"source":"S3Sound/kickbass/kick.ckpt","type":"finetune"}},
+            "cache_status":{"usage_order":["standard_saos","kick",")") + active + "\"]}}";
+    };
+    const juce::String finetune = R"("jerryModelKey":"kick","jerryModelType":"finetune","jerryIsFinetune":true,
+        "jerryFinetuneRepo":"S3Sound/kickbass","jerryFinetuneCheckpoint":"kick.ckpt")";
+    const juce::String standard = R"("jerryModelKey":"standard_saos","jerryModelType":"standard","jerryIsFinetune":false)";
+    struct Case { const char* name; juce::String state, active; bool isFinetune; const char* sampler; };
+    for (const auto& test : {
+        Case { "fresh instance, standard model loaded", {}, "standard_saos", false, "pingpong" },
+        Case { "fresh instance, finetune already loaded", {}, "kick", true, "dpmpp" },
+        Case { "saved finetune with euler", "{" + finetune + R"(,"jerrySampler":"euler"})", "standard_saos", true, "euler" },
+        Case { "saved finetune with dpmpp", "{" + finetune + R"(,"jerrySampler":"dpmpp"})", "standard_saos", true, "dpmpp" },
+        Case { "saved finetune with pingpong", "{" + finetune + R"(,"jerrySampler":"pingpong"})", "standard_saos", true, "dpmpp" },
+        Case { "saved standard model", "{" + standard + R"(,"jerrySampler":"pingpong"})", "kick", false, "pingpong" } })
+    {
+        Gary4juceAudioProcessor processor;
+        Gary4juceAudioProcessorEditor editor(processor);
+        editor.stopTimer();
+        editor.stopAllBackgroundOperations();
+        editor.isUsingLocalhost = true;   // selecting a model fetches its prompts
+        const auto correct = [&] { return editor.currentJerryIsFinetune == test.isFinetune
+                                       && editor.currentJerrySamplerType == test.sampler; };
+        if (test.state.isNotEmpty())
+        {
+            editor.restorePersistentState(test.state);
+            check(correct(), (juce::String(test.name) + ": before the models arrive").toRawUTF8());
+        }
+        editor.handleJerryModelsResponse(models(test.active.toRawUTF8()));
+        check(correct(), (juce::String(test.name) + ": got " + editor.currentJerrySamplerType).toRawUTF8());
+        check(editor.jerryUI->getSelectedSamplerType() == editor.currentJerrySamplerType,
+              (juce::String(test.name) + ": the tab shows the sampler that is sent").toRawUTF8());
+    }
+}
 // An empty box says what goes in it, on every tab that takes a prompt.
 void PopupLayoutTest::emptyBoxes(Gary4juceAudioProcessorEditor& editor, const juce::File& root)
 {
@@ -182,6 +223,7 @@ int PopupLayoutTest::run(const juce::File& root)
     if (juce::SystemStats::getEnvironmentVariable("GARY4JUCE_STORAGE_TEST_DIRECTORY", {})
         != root.getFullPathName()) return 2;
     root.createDirectory();
+    jerrySamplers();
     Gary4juceAudioProcessor processor;
     processor.prepareToPlay(48000, 512);
     juce::File finalSession;
