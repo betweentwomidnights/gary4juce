@@ -13,7 +13,6 @@ namespace
     const juce::Colour kPanelDark(8, 8, 8);
     const juce::Colour kFrame(68, 68, 68);
     const juce::Colour kFrameSoft(38, 38, 38);
-    const juce::Colour kRed(230, 32, 32);
     const juce::Colour kTextDim(165, 165, 165);
     const juce::Colour kTextFaint(105, 105, 105);
     const juce::Colour kButtonFill(16, 16, 16);
@@ -37,7 +36,12 @@ namespace
 }
 
 SA3LaneEditor::SA3LaneEditor(sa3lanes::State& laneState, Host laneHost)
-    : state(laneState), host(std::move(laneHost))
+    : SA3LaneEditor(laneState, std::move(laneHost), Look())
+{
+}
+
+SA3LaneEditor::SA3LaneEditor(sa3lanes::State& laneState, Host laneHost, Look laneLook)
+    : state(laneState), host(std::move(laneHost)), look(std::move(laneLook))
 {
     setOpaque(false);
     setWantsKeyboardFocus(false);
@@ -112,8 +116,8 @@ void SA3LaneEditor::layout()
     const auto inner = bounds.reduced(6.f);
     const Rect bar(inner.getX(), inner.getY(), inner.getWidth(), 22.f);
     titleRect = { bar.getX(), bar.getY(), 74.f, bar.getHeight() };
-    blendRect = { titleRect.getRight() + 4.f, bar.getY(), 182.f, bar.getHeight() };
-    snapRect = { blendRect.getRight() + 6.f, bar.getY(), 70.f, bar.getHeight() };
+    blendRect = look.blend ? Rect(titleRect.getRight() + 4.f, bar.getY(), 182.f, bar.getHeight()) : Rect();
+    snapRect = { (look.blend ? blendRect : titleRect).getRight() + 6.f, bar.getY(), 70.f, bar.getHeight() };
     rangeRect = Rect::leftTopRightBottom(snapRect.getRight() + 8.f, bar.getY(), bar.getRight(), bar.getBottom());
 
     const float headWidth = wide ? 196.f : 0.f;
@@ -151,7 +155,7 @@ void SA3LaneEditor::layout()
     // The take spans what the lanes do, so its waveform and cursor sit over the same times.
     takeCanvas.setRight(right);
     // Two lines of controls take 44 of a row, which is too much of a short one.
-    const bool oneLine = !wide && rowHeight - 44.f < 70.f;
+    const bool oneLine = !look.prompts || (!wide && rowHeight - 44.f < 70.f);
     for (size_t i = 0; i < visible; ++i)
     {
         const float y = stackTop + (rowHeight + gap) * (float)i;
@@ -163,7 +167,11 @@ void SA3LaneEditor::layout()
                           : Rect::leftTopRightBottom(rowRect.getX(), row.head.getBottom() + 2.f, rowRect.getRight(), rowRect.getBottom());
         const Rect first(row.head.getX(), row.head.getY(), row.head.getWidth(), 20.f);
         row.remove = Rect::leftTopRightBottom(first.getRight() - 18.f, first.getY() + 1.f, first.getRight(), first.getBottom() - 1.f);
-        if (oneLine)
+        if (!look.prompts)
+        {
+            row.name = Rect::leftTopRightBottom(first.getX(), first.getY() + 1.f, row.remove.getX() - 4.f, first.getBottom() - 1.f);
+        }
+        else if (oneLine)
         {
             row.dice = Rect::leftTopRightBottom(row.remove.getX() - 26.f, first.getY(), row.remove.getX() - 4.f, first.getBottom());
             row.name = Rect::leftTopRightBottom(first.getX(), first.getY() + 1.f, first.getX() + 104.f, first.getBottom() - 1.f);
@@ -187,7 +195,7 @@ float SA3LaneEditor::xAt(const Rect& canvas, float position) const
 
 float SA3LaneEditor::yAt(const Rect& canvas, float amount) const
 {
-    return canvas.getBottom() - kCurvePad - amount / gary::kSA3MaxLaneAmount * (canvas.getHeight() - 2.f * kCurvePad);
+    return canvas.getBottom() - kCurvePad - amount / look.maxAmount * (canvas.getHeight() - 2.f * kCurvePad);
 }
 
 float SA3LaneEditor::positionAt(const Rect& canvas, float x) const
@@ -198,7 +206,7 @@ float SA3LaneEditor::positionAt(const Rect& canvas, float x) const
 float SA3LaneEditor::amountAt(const Rect& canvas, float y) const
 {
     return juce::jlimit(0.f, 1.f, (canvas.getBottom() - kCurvePad - y) / std::max(1.f, canvas.getHeight() - 2.f * kCurvePad))
-        * gary::kSA3MaxLaneAmount;
+        * look.maxAmount;
 }
 
 bool SA3LaneEditor::stepModifier(const juce::ModifierKeys& mods)
@@ -602,7 +610,7 @@ void SA3LaneEditor::openPromptEntry(size_t laneIndex, const Row& row)
     entry.setColour(juce::TextEditor::backgroundColourId, kPanelDark);
     entry.setColour(juce::TextEditor::textColourId, juce::Colours::white);
     entry.setColour(juce::TextEditor::outlineColourId, kFrame);
-    entry.setColour(juce::TextEditor::focusedOutlineColourId, kRed);
+    entry.setColour(juce::TextEditor::focusedOutlineColourId, look.accent);
     entry.setTextToShowWhenEmpty("uses the base prompt", kTextFaint);
     entry.setText(juce::String(state.lanes[laneIndex].prompt), false);
     const auto area = Rect::leftTopRightBottom(row.head.getX(), row.prompt.getY(), row.canvas.getRight(), row.prompt.getY() + 66.f);
@@ -657,7 +665,7 @@ void SA3LaneEditor::paint(juce::Graphics& g)
     if (state.lanes.empty())
     {
         const auto empty = Rect::leftTopRightBottom(bounds.getX(), takeCanvas.getBottom(), bounds.getRight(), bounds.getBottom());
-        drawText(g, "turn on a LoRA to draw its strength over the range", empty, 12.f, kTextDim, juce::Justification::centred);
+        drawText(g, look.empty, empty, 12.f, kTextDim, juce::Justification::centred);
         return;
     }
     for (size_t i = 0; i < rows.size(); ++i)
@@ -670,6 +678,30 @@ void SA3LaneEditor::paint(juce::Graphics& g)
 void SA3LaneEditor::drawTopBar(juce::Graphics& g)
 {
     drawText(g, "automation", titleRect, 13.f, juce::Colours::white, juce::Justification::centredLeft);
+    if (look.blend)
+        drawBlend(g);
+
+    const char* labels[] = { "snap off", "snap 1/4", "snap 1/2", "snap 1 bar" };
+    const bool on = state.snap != gary::SA3LaneSnap::Off;
+    g.setColour(kButtonFill);
+    g.fillRect(snapRect);
+    g.setColour(on ? look.accent : kFrame);
+    g.drawRect(snapRect);
+    drawText(g, labels[(int)state.snap], snapRect, 10.f, on ? juce::Colours::white : kTextDim, juce::Justification::centred);
+
+    // While the blend is in hand, the corner says what it does instead of the range.
+    auto range = seconds > 0.0 ? juce::String(seconds, 2) + " s" : juce::String("set a range");
+    if (blendHover || drag == Drag::Blend)
+    {
+        const int shared = gary::LaneBlendShared(state.blend, samplerSteps);
+        range = shared > 0 ? juce::String(shared) + " of " + juce::String(samplerSteps) + " steps shared"
+                           : juce::String("no steps shared");
+    }
+    drawText(g, range, rangeRect, 11.f, kTextDim, juce::Justification::centredRight);
+}
+
+void SA3LaneEditor::drawBlend(juce::Graphics& g)
+{
     const auto track = blendTrack();
     const auto ends = Rect::leftTopRightBottom(blendRect.getX(), blendRect.getY(), track.getX() - 4.f, blendRect.getBottom());
     const int lastStop = gary::kSA3LaneBlendStops - 1;
@@ -696,24 +728,6 @@ void SA3LaneEditor::drawTopBar(juce::Graphics& g)
     g.drawRect(thumb, 2);
     g.setColour(Theme::Colors::TextPrimary.withAlpha(0.8f));
     g.drawRect(thumb.reduced(2), 1);
-
-    const char* labels[] = { "snap off", "snap 1/4", "snap 1/2", "snap 1 bar" };
-    const bool on = state.snap != gary::SA3LaneSnap::Off;
-    g.setColour(kButtonFill);
-    g.fillRect(snapRect);
-    g.setColour(on ? kRed : kFrame);
-    g.drawRect(snapRect);
-    drawText(g, labels[(int)state.snap], snapRect, 10.f, on ? juce::Colours::white : kTextDim, juce::Justification::centred);
-
-    // While the blend is in hand, the corner says what it does instead of the range.
-    auto range = seconds > 0.0 ? juce::String(seconds, 2) + " s" : juce::String("set a range");
-    if (blendHover || drag == Drag::Blend)
-    {
-        const int shared = gary::LaneBlendShared(state.blend, samplerSteps);
-        range = shared > 0 ? juce::String(shared) + " of " + juce::String(samplerSteps) + " steps shared"
-                           : juce::String("no steps shared");
-    }
-    drawText(g, range, rangeRect, 11.f, kTextDim, juce::Justification::centredRight);
 }
 
 void SA3LaneEditor::drawGrid(juce::Graphics& g, const Rect& canvas, bool labels)
@@ -853,27 +867,34 @@ void SA3LaneEditor::drawLane(juce::Graphics& g, const Row& row, const gary::SA3L
         drawReset(g, row.remove);
     }
 
-    g.setColour(juce::Colour(14, 14, 14));
-    g.fillRoundedRectangle(row.prompt, kCorner);
-    g.setColour(kFrameSoft);
-    g.drawRoundedRectangle(row.prompt, kCorner, 1.f);
-    const auto promptText = row.prompt.reduced(5.f, 0.f);
-    if (lane.prompt.empty())
-        drawText(g, "uses the base prompt", promptText, 11.f, kTextFaint, juce::Justification::centredLeft);
-    else
-        drawText(g, juce::String(lane.prompt), promptText, 11.f, gone ? kTextDim : juce::Colours::white,
-                 juce::Justification::centredLeft);
-    drawDice(g, row.dice);
+    if (look.prompts)
+    {
+        g.setColour(juce::Colour(14, 14, 14));
+        g.fillRoundedRectangle(row.prompt, kCorner);
+        g.setColour(kFrameSoft);
+        g.drawRoundedRectangle(row.prompt, kCorner, 1.f);
+        const auto promptText = row.prompt.reduced(5.f, 0.f);
+        if (lane.prompt.empty())
+            drawText(g, "uses the base prompt", promptText, 11.f, kTextFaint, juce::Justification::centredLeft);
+        else
+            drawText(g, juce::String(lane.prompt), promptText, 11.f, gone ? kTextDim : juce::Colours::white,
+                     juce::Justification::centredLeft);
+        drawDice(g, row.dice);
+    }
 
     g.setColour(kCanvas);
     g.fillRect(row.canvas);
     drawGrid(g, row.canvas, false);
-    const float unity = yAt(row.canvas, 1.f);
-    g.setColour(kFrame);
-    g.drawHorizontalLine(juce::roundToInt(unity), row.canvas.getX(), row.canvas.getRight());
     const auto scaleX = row.canvas.getX() + 3.f;
-    drawText(g, "2", { scaleX, row.canvas.getY() + 1.f, kPad - 3.f, 11.f }, 9.f, kTextFaint, juce::Justification::centredLeft);
-    drawText(g, "1", { scaleX, unity - 11.f, kPad - 3.f, 11.f }, 9.f, kTextFaint, juce::Justification::centredLeft);
+    drawText(g, juce::String(juce::roundToInt(look.maxAmount)), { scaleX, row.canvas.getY() + 1.f, kPad - 3.f, 11.f }, 9.f,
+             kTextFaint, juce::Justification::centredLeft);
+    if (look.maxAmount > 1.f)
+    {
+        const float unity = yAt(row.canvas, 1.f);
+        g.setColour(kFrame);
+        g.drawHorizontalLine(juce::roundToInt(unity), row.canvas.getX(), row.canvas.getRight());
+        drawText(g, "1", { scaleX, unity - 11.f, kPad - 3.f, 11.f }, 9.f, kTextFaint, juce::Justification::centredLeft);
+    }
     drawText(g, "0", { scaleX, row.canvas.getBottom() - 12.f, kPad - 3.f, 11.f }, 9.f, kTextFaint, juce::Justification::centredLeft);
     if (!lane.points.empty())
     {

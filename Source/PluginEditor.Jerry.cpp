@@ -198,7 +198,7 @@ void Gary4juceAudioProcessorEditor::switchJerrySubTab(JerrySubTab sub)
         foundationHelpButton.setVisible(sub == JerrySubTab::Foundation);
     }
 
-    updateSA3LanePanel();   // lays out too: the lanes panel shows only on SA3
+    updateLanePanel();   // lays out too: the lanes panel shows only on SA3
     repaint();
     persistEditorState();
 }
@@ -2141,13 +2141,17 @@ void Gary4juceAudioProcessorEditor::updateSA3LaneTimeline()
     sa3LaneEditor->setPlayhead(playing ? currentPlaybackPosition - sa3LaneTimelineStart : -1.0);
 }
 
-void Gary4juceAudioProcessorEditor::updateSA3LaneBackdrop()
+void Gary4juceAudioProcessorEditor::updateLaneBackdrops()
 {
-    if (sa3LaneEditor == nullptr)
-        return;
-    sa3LaneEditor->setBackdrop(hasOutputAudio
-        ? sa3lanes::peaks(outputAudioBuffer, currentAudioSampleRate, sa3LaneTimelineStart)
-        : std::vector<float>());
+    const auto peaksFrom = [this](double startSeconds)
+    {
+        return hasOutputAudio ? sa3lanes::peaks(outputAudioBuffer, currentAudioSampleRate, startSeconds)
+                              : std::vector<float>();
+    };
+    if (sa3LaneEditor != nullptr)
+        sa3LaneEditor->setBackdrop(peaksFrom(sa3LaneTimelineStart));
+    if (dariusLaneEditor != nullptr)
+        dariusLaneEditor->setBackdrop(peaksFrom(0.0));
 }
 
 void Gary4juceAudioProcessorEditor::rollSA3LanePrompt(size_t laneIndex)

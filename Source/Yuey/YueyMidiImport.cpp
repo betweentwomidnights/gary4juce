@@ -3,6 +3,7 @@
 
 #include "YueyMidiImport.h"
 
+#include <algorithm>
 #include <map>
 #include <limits>
 #include <locale>
@@ -74,21 +75,23 @@ bool alcBool(const juce::String& text)
 
 // YuE's finest supported grid is a 1/1024 whole note: 256 ticks per quarter.
 // The tolerance only absorbs decimal serialization noise, not loose timing.
+// Off a score's grid, a tick is at most a millisecond or two away.
 constexpr int alcPpq = 256;
-std::int64_t alcTicks(double beats)
+std::int64_t alcTicks(double beats, bool onGrid = true)
 {
     const double ticks = beats * alcPpq;
     if (!std::isfinite(ticks) || ticks < 0 || ticks >= static_cast<double>(std::numeric_limits<std::int64_t>::max()))
         alcFail("this Live Clip has invalid note or timing data; export it as MIDI instead");
     const auto rounded = std::llround(ticks);
-    if (std::abs(ticks - static_cast<double>(rounded)) > 0.000001)
+    if (onGrid && std::abs(ticks - static_cast<double>(rounded)) > 0.000001)
         alcFail("this Live Clip isn't on a straight grid (triplets or loose timing); quantize it in Live and save again");
     return rounded;
 }
 }  // namespace
 
-ReadResult readMidiFile(const juce::File& file)
+ReadResult readMidiFile(const juce::File& file, ReadFor purpose)
 {
+    const bool forScore = purpose == ReadFor::Score;
     if (!file.existsAsFile())
         return refuse("that file isn't there any more");
 
@@ -121,8 +124,17 @@ ReadResult readMidiFile(const juce::File& file)
 
         // Open notes by channel and pitch; an unmatched one ends where the track does.
         std::map<std::pair<int, int>, std::vector<std::int64_t>> open;
+        // Released while the sustain pedal is down, and still sounding: starts by channel and pitch.
+        std::map<std::pair<int, int>, std::vector<std::int64_t>> pedalled;
+        std::set<int> pedalDown;  // channels
         std::vector<Note> trackNotes;
         std::int64_t trackEnd = 0;
+        const auto release = [&](const std::pair<int, int>& key, std::int64_t tick)
+        {
+            for (const auto start : pedalled[key])
+                trackNotes.push_back({ start, tick - start, key.second });
+            pedalled.erase(key);
+        };
 
         for (const auto* holder : *track)
         {
@@ -133,9 +145,16 @@ ReadResult readMidiFile(const juce::File& file)
             if (message.isNoteOn())
             {
                 if (message.getChannel() == 10)
-                    return refuse("this file has drum notes (MIDI channel 10); export the melody or chords on their own");
+                {
+                    if (forScore)
+                        return refuse("this file has drum notes (MIDI channel 10); export the melody or chords on their own");
+                    ++result.drumNotes;
+                    continue;
+                }
                 channels.insert(message.getChannel());
-                open[{ message.getChannel(), message.getNoteNumber() }].push_back(tick);
+                const std::pair<int, int> key { message.getChannel(), message.getNoteNumber() };
+                release(key, tick);  // the same key struck again under the pedal
+                open[key].push_back(tick);
             }
             else if (message.isNoteOff())
             {
@@ -144,7 +163,30 @@ ReadResult readMidiFile(const juce::File& file)
                     continue;
                 const auto start = found->second.front();
                 found->second.erase(found->second.begin());
-                trackNotes.push_back({ start, tick - start, message.getNoteNumber() });
+                if (pedalDown.count(message.getChannel()) != 0)
+                    pedalled[found->first].push_back(start);
+                else
+                    trackNotes.push_back({ start, tick - start, message.getNoteNumber() });
+            }
+            else if (!forScore && message.isController() && message.getControllerNumber() == 64)
+            {
+                if (message.getControllerValue() >= 64)
+                {
+                    pedalDown.insert(message.getChannel());
+                    continue;
+                }
+                pedalDown.erase(message.getChannel());
+                std::vector<std::pair<int, int>> keys;
+                for (const auto& entry : pedalled)
+                    if (entry.first.first == message.getChannel())
+                        keys.push_back(entry.first);
+                for (const auto& key : keys)
+                    release(key, tick);
+            }
+            else if (!forScore && (message.isPitchWheel() || message.isController()
+                                   || message.isAftertouch() || message.isChannelPressure()))
+            {
+                // Nothing here changes which note is played or when.
             }
             else if (message.isPitchWheel())
             {
@@ -169,7 +211,7 @@ ReadResult readMidiFile(const juce::File& file)
                     clip.meterNumerator = numerator;
                     clip.meterDenominator = denominator;
                 }
-                else if (clip.meterNumerator != numerator || clip.meterDenominator != denominator)
+                else if (forScore && (clip.meterNumerator != numerator || clip.meterDenominator != denominator))
                 {
                     return refuse("the meter changes inside this file; use a clip in a single meter");
                 }
@@ -180,9 +222,13 @@ ReadResult readMidiFile(const juce::File& file)
             }
         }
 
-        for (auto& entry : open)
-            for (const auto start : entry.second)
-                trackNotes.push_back({ start, trackEnd - start, entry.first.second });
+        for (const auto* held : { &open, &pedalled })
+            for (const auto& entry : *held)
+                for (const auto start : entry.second)
+                    trackNotes.push_back({ start, trackEnd - start, entry.first.second });
+        if (!forScore)  // nothing to play in a note with no length
+            trackNotes.erase(std::remove_if(trackNotes.begin(), trackNotes.end(),
+                                            [](const Note& note) { return note.duration <= 0; }), trackNotes.end());
 
         if (!trackNotes.empty())
         {
@@ -193,10 +239,12 @@ ReadResult readMidiFile(const juce::File& file)
     }
 
     if (result.clip.notes.empty())
-        return refuse("there are no notes in this file");
-    if (tracksWithNotes > 1)
+        return refuse(result.drumNotes > 0
+            ? "this file only has drum notes (MIDI channel 10), and MRT2 can't take a drum pattern; set drums to on instead"
+            : "there are no notes in this file");
+    if (forScore && tracksWithNotes > 1)
         return refuse("more than one track has notes; export the melody or the chords as a single track");
-    if (channels.size() > 1)
+    if (forScore && channels.size() > 1)
         return refuse("the notes are on more than one MIDI channel, so this is more than one part; export a single part");
 
     for (const auto& note : result.clip.notes)
@@ -206,8 +254,9 @@ ReadResult readMidiFile(const juce::File& file)
     return result;
 }
 
-ReadResult readAbletonClip(const juce::File& file)
+ReadResult readAbletonClip(const juce::File& file, ReadFor purpose)
 {
+    const bool forScore = purpose == ReadFor::Score;
     if (!file.existsAsFile()) return refuse("that file isn't there any more");
     if (file.getSize() > 16 * 1024 * 1024)
         return refuse("this Live Clip is too large to import; export its notes as MIDI instead");
@@ -233,28 +282,29 @@ ReadResult readAbletonClip(const juce::File& file)
         if (clips.size() != 1)
             alcFail("this Live Clip needs exactly one MIDI clip; save the melody or chords on their own");
         if (!descendants(*root, "DrumGroupDevice").empty())
-            alcFail("this Live Clip uses a Drum Rack; import pitched melody or chords instead");
+            alcFail(forScore ? "this Live Clip uses a Drum Rack; import pitched melody or chords instead"
+                             : "this Live Clip uses a Drum Rack, and MRT2 can't take a drum pattern; set drums to on instead");
         auto& clipXml = *clips.front();
         if (const auto* disabled = clipXml.getChildByName("Disabled"))
             if (alcBool(disabled->getStringAttribute("Value")))
                 alcFail("this Live Clip is disabled; enable it in Live and save again");
-        if (const auto* groove = clipXml.getChildByName("GrooveSettings"))
+        if (const auto* groove = forScore ? clipXml.getChildByName("GrooveSettings") : nullptr)
             if (alcValue(*groove, "GrooveId") >= 0)
                 alcFail("this Live Clip has a groove assigned; commit or remove the groove in Live and save again");
-        if (!descendants(clipXml, "ClipEnvelope").empty())
+        if (forScore && !descendants(clipXml, "ClipEnvelope").empty())
             alcFail("this Live Clip has automation envelopes; export plain MIDI or remove the envelopes");
 
         const auto* notes = clipXml.getChildByName("Notes");
         const auto* keys = notes != nullptr ? notes->getChildByName("KeyTracks") : nullptr;
         if (keys == nullptr)
             alcFail("this Live Clip uses an unsupported note layout; export it as MIDI instead");
-        if (const auto* expression = notes->getChildByName("PerNoteEventStore"))
+        if (const auto* expression = forScore ? notes->getChildByName("PerNoteEventStore") : nullptr)
         {
             const auto* lists = expression->getChildByName("EventLists");
             if (lists == nullptr || lists->getNumChildElements() != 0)
                 alcFail("this Live Clip has note expression; export plain MIDI or remove the expression");
         }
-        if (const auto* groups = notes->getChildByName("NoteProbabilityGroups"))
+        if (const auto* groups = forScore ? notes->getChildByName("NoteProbabilityGroups") : nullptr)
             if (groups->getNumChildElements() != 0)
                 alcFail("this Live Clip has note probability groups; make the notes deterministic in Live first");
 
@@ -277,17 +327,19 @@ ReadResult readAbletonClip(const juce::File& file)
         // 4096 quarter-note beats is over half an hour at 120 BPM.
         if (end - start > 4096)
             alcFail("this Live Clip's saved region is too long to import; crop a shorter region in Live");
-        alcTicks(start);
-        alcTicks(end);
+        alcTicks(start, forScore);
+        alcTicks(end, forScore);
 
         ReadResult result;
         result.clip.ppq = alcPpq;
-        result.clip.endTick = alcTicks(end - start);
+        result.clip.endTick = alcTicks(end - start, forScore);
         for (auto* signature : descendants(clipXml, "RemoteableTimeSignature"))
         {
             const double n = alcValue(*signature, "Numerator"), d = alcValue(*signature, "Denominator");
             if (n < 1 || n > 64 || d < 1 || d > 32 || n != std::floor(n) || d != std::floor(d))
                 alcFail("this Live Clip has an unsupported meter; export it as MIDI instead");
+            if (!forScore && result.clip.meterNumerator != 0)
+                break;
             if (result.clip.meterNumerator != 0
                 && (result.clip.meterNumerator != static_cast<int>(n) || result.clip.meterDenominator != static_cast<int>(d)))
                 alcFail("the meter changes inside this Live Clip; use a clip in a single meter");
@@ -315,10 +367,11 @@ ReadResult readAbletonClip(const juce::File& file)
                 if (duration <= 0 || !std::isfinite(on + duration))
                     alcFail("this Live Clip has a note with no length; fix it in Live and save again");
                 if (on >= end || on + duration <= start) continue;
-                if (event->hasAttribute("Probability") && alcNumber(event->getStringAttribute("Probability")) != 1)
+                if (forScore && event->hasAttribute("Probability") && alcNumber(event->getStringAttribute("Probability")) != 1)
                     alcFail("this Live Clip has note probability; set it to 100 percent in Live first");
-                const auto from = alcTicks(std::max(start, on) - start);
-                const auto to = alcTicks(std::min(end, on + duration) - start);
+                const auto from = alcTicks(std::max(start, on) - start, forScore);
+                const auto to = alcTicks(std::min(end, on + duration) - start, forScore);
+                if (to <= from && !forScore) continue;  // too short for a tick
                 if (to <= from) alcFail("this Live Clip has a note with no length; fix it in Live and save again");
                 result.clip.notes.push_back({ from, to - from, static_cast<int>(pitch) });
             }
@@ -330,9 +383,9 @@ ReadResult readAbletonClip(const juce::File& file)
     catch (const AlcFailure& failure) { return refuse(failure.message); }
 }
 
-ReadResult readInputFile(const juce::File& file)
+ReadResult readInputFile(const juce::File& file, ReadFor purpose)
 {
-    return file.hasFileExtension("alc") ? readAbletonClip(file) : readMidiFile(file);
+    return file.hasFileExtension("alc") ? readAbletonClip(file, purpose) : readMidiFile(file, purpose);
 }
 
 juce::String summaryText(const Score& score, int bpm)

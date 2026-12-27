@@ -106,7 +106,7 @@ void Gary4juceAudioProcessorEditor::restoreStemsCoveredControls()
 void Gary4juceAudioProcessorEditor::closeStemsPanel()
 {
     stemsPanel.reset();
-    updateSA3LanePanel();
+    updateLanePanel();
     repaint();
 }
 
@@ -172,7 +172,7 @@ void Gary4juceAudioProcessorEditor::showStemsDialog(bool fromRecordingBuffer)
     stemsPanel->setAlwaysOnTop(true);
     stemsPanel->setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
     addAndMakeVisible(*stemsPanel);
-    updateSA3LanePanel();
+    updateLanePanel();
     stemsPanel->toFront(true);
     repaint();
 }

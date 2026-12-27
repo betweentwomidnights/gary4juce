@@ -12,7 +12,9 @@
 #include "Components/Base/CustomButton.h"
 #include "Components/Terry/TerryUI.h"
 #include "Components/Darius/DariusUI.h"
+#include "Components/Darius/DariusMrt2UI.h"
 #include "Components/Darius/DariusMrt3UI.h"
+#include "Components/Darius/DariusRender.h"
 #include "Components/Gary/GaryUI.h"
 #include "Components/Jerry/JerryUI.h"
 #include "Components/Jerry/SA3UI.h"
@@ -50,6 +52,7 @@ class Gary4juceAudioProcessorEditor : public juce::AudioProcessorEditor,
     friend struct PopupLayoutTest;
     friend struct OutputMetadataTest;
     friend struct PlaybackStateTest;
+    friend struct DariusMrt2EditorTest;
 public:
     Gary4juceAudioProcessorEditor(Gary4juceAudioProcessor&);
     ~Gary4juceAudioProcessorEditor() override;
@@ -115,7 +118,7 @@ private:
     void setEditorLayoutMode(EditorLayoutMode mode);
     void applyEditorSize();
     bool usingWideLayout() const;
-    bool sa3LanePanelFits(int width) const;
+    bool lanePanelFits(int width) const;
 
     // This reference is provided as a quick way for your editor to
     // access the processor object that created it.
@@ -202,7 +205,7 @@ private:
     // Jerry sub-tabs: Stable Audio 3 beta, the original SAOS model, and Foundation-1
     enum class JerrySubTab { SA3 = 0, SAOS, Foundation };
     JerrySubTab jerrySubTab = JerrySubTab::SA3;
-    enum class DariusSubTab { MRT3 = 0, MRT1 };
+    enum class DariusSubTab { MRT3 = 0, MRT1, MRT2 }; // saved as numbers, so MRT2 comes last
     DariusSubTab dariusSubTab = DariusSubTab::MRT3;
     bool careyShowsAceMusic = false;
     CustomButton careySubTabStep, careySubTabMusic;
@@ -250,6 +253,7 @@ private:
     void switchJerrySubTab(JerrySubTab sub);
     void updateJerrySubTabStates();
     CustomButton dariusSubTabMRT3;
+    CustomButton dariusSubTabMRT2;
     CustomButton dariusSubTabMRT1;
     void switchDariusSubTab(DariusSubTab sub);
     void updateDariusSubTabStates();
@@ -365,6 +369,7 @@ private:
 
     std::unique_ptr<DariusUI> dariusUI;          // MRT1, through a backend you run
     std::unique_ptr<DariusMrt3UI> dariusMrt3UI;  // MRT3, through gary4local
+    std::unique_ptr<DariusMrt2UI> dariusMrt2UI;  // MRT2, through gary4local
 
     // Backend state retained in editor
     juce::String dariusBackendUrl = "https://thecollabagepatch-magenta-retry.hf.space";
@@ -428,8 +433,32 @@ private:
     void onClickDariusMrt3Generate();
     void postDariusAccompaniment(const juce::File& source);
     void updateDariusMrt3Status();
-    void finishDariusAccompaniment(bool success);
-    bool dariusMrt3Generating = false;
+    void onClickDariusMrt2Generate();
+    void updateDariusMrt2Status();
+    // Asks darius which MRT2 models it has. They can be downloaded while it runs.
+    void checkDariusMrt2Models();
+
+    // A render on gary4local's darius or the remote one, for either model. `work` runs on its own
+    // thread, with somewhere to report a percent and status, and a check for the editor closing.
+    using DariusReport = std::function<void(int, const juce::String&)>;
+    using DariusWork = std::function<DariusRender::Result(const DariusReport&, const std::function<bool()>&)>;
+    void runDariusRender(const juce::String& operation, const juce::var& request, DariusWork work);
+    void finishDariusRender(bool success);
+    bool dariusRendering = false;
+
+    // Unknown until darius answers. An older darius has no list at all.
+    enum class DariusMrt2Models { Unknown, Unsupported, None, Ready };
+    DariusMrt2Models dariusMrt2Models = DariusMrt2Models::Unknown;
+    std::atomic<bool> dariusMrt2CheckInFlight { false };
+    // The last audio darius wrote out for MRT2, so another style or seed doesn't wait for it again.
+    struct DariusHeard
+    {
+        juce::CriticalSection lock;
+        juce::String key; // the file, its version, and the tempo
+        juce::var notes;
+    };
+    std::shared_ptr<DariusHeard> dariusHeard = std::make_shared<DariusHeard>();
+    int dariusMaxSeconds = 600;
     juce::URL makeGenerateURL(const juce::String& requestId) const;  // NEW
     void handleDariusGenerateResponse(const juce::String& responseText, int statusCode);
 
@@ -875,7 +904,7 @@ private:
     sa3lanes::State sa3Lanes;
     std::unique_ptr<SA3LaneEditor> sa3LaneEditor;
     double sa3LaneTimelineStart = 0.0;    // where the last SA3 render's curves began in its output
-    bool sa3LanesForcedCompact = false;   // the panel didn't fit beside the wide layout
+    bool lanesForcedCompact = false;      // the panel didn't fit beside the wide layout
     // capabilities.lora_lanes from the SA3 backend's /health; localhost also needs gary4local's
     // lora_lanes_forwarded, since 0.7.0's adapter passed the flag through but dropped the lanes.
     // The answer belongs to whatever served sa3LanesCheckedUrl when it was asked; a different
@@ -885,14 +914,19 @@ private:
     std::atomic<bool> sa3LaneCheckInFlight { false };
     int sa3LaneCheckGeneration = 0;   // a check started before the answer was forgotten is ignored
     bool sa3LanePanelShown() const;
-    void updateSA3LanePanel();
+    // MRT2's style lanes take the same panel on the darius tab. DariusStyles keeps the lanes.
+    std::unique_ptr<SA3LaneEditor> dariusLaneEditor;
+    bool dariusLanePanelShown() const;
+    void updateDariusLaneTimeline();
+    bool lanePanelShown() const { return sa3LanePanelShown() || dariusLanePanelShown(); }
+    void updateLanePanel();
     void syncSA3Lanes();
     // Tells the LoRA rows which strengths the lanes draw, and moves a slider to a flat lane dragged
     // to a new strength, since a flat line is just a strength.
     void updateSA3LoraAutomation();
     void updateSA3LaneTimeline();
     double sa3LaneRangeSeconds() const;
-    void updateSA3LaneBackdrop();
+    void updateLaneBackdrops();
     void rollSA3LanePrompt(size_t laneIndex);
     // Asks unless healthUrl already has an answer; recheck asks anyway, keeping the old answer
     // until the new one arrives.
@@ -969,6 +1003,7 @@ private:
     juce::String currentTerrySeedText;
     juce::String pendingDariusState;
     juce::String pendingDariusMrt3State;
+    juce::String pendingDariusMrt2State;
 
     // Terry helper methods
     void updateTerryEnablementSnapshot();

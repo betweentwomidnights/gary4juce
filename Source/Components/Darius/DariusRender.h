@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../../Utils/ServiceRequests.h"
+#include "../../Yuey/YueyMidiScore.h"
 
 namespace DariusRender
 {
@@ -32,11 +33,53 @@ namespace DariusRender
         int truncatedSeconds = 0; // >0 when only the first this-many seconds were accompanied
     };
 
+    // Why a request to the local darius failed, or empty.
+    inline juce::String problemWith(int status, juce::InputStream* reply, const char* work)
+    {
+        if (status == 503) return "darius is busy";
+        if (status == 0) return "darius could not connect";
+        if (status == 400 && reply != nullptr) return "darius: " + reply->readEntireStreamAsString().trim();
+        if (status != 200) return "darius " + juce::String(work) + " failed (HTTP " + juce::String(status) + ")";
+        return {};
+    }
+
+    // POSTs `body` and reads the WAV that comes back when the render is done.
+    inline Result postForWav(const juce::URL& endpoint, const juce::MemoryBlock& body, const juce::String& headers)
+    {
+        Result result;
+        constexpr auto maxOutputBytes = 600 * 48000 * 4 + 44;
+
+        juce::StringPairArray responseHeaders;
+        const auto options = juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress)
+            .withHttpRequestCmd("POST")
+            .withConnectionTimeoutMs(180000)
+            .withNumRedirectsToFollow(0)
+            .withExtraHeaders(headers)
+            .withStatusCode(&result.status)
+            .withResponseHeaders(&responseHeaders);
+        auto stream = ServiceRequests::open(endpoint.withPOSTData(body), options);
+        result.error = problemWith(result.status, stream.get(), "render");
+        if (result.error.isNotEmpty())
+            return result;
+        if (stream == nullptr || !responseHeaders["Content-Type"].startsWithIgnoreCase("audio/wav"))
+            result.error = "darius returned an invalid WAV response";
+        else
+        {
+            stream->readIntoMemoryBlock(result.wav, maxOutputBytes + 1);
+            const auto expected = responseHeaders["Content-Length"].getLargeIntValue();
+            if (result.wav.getSize() > maxOutputBytes || result.wav.getSize() <= 44
+                || (expected > 0 && result.wav.getSize() != static_cast<size_t>(expected)))
+                result.error = "darius returned an incomplete or oversized WAV";
+            result.primedFrames = responseHeaders["X-MRT-Primed-Frames"].getIntValue();
+            result.truncatedSeconds = responseHeaders["X-MRT-Truncated-Seconds"].getIntValue();
+        }
+        return result;
+    }
+
     inline Result render(const juce::URL& endpoint, const juce::File& source, const juce::var& request)
     {
         Result result;
         constexpr auto maxInputBytes = 256 * 1024 * 1024;
-        constexpr auto maxOutputBytes = 600 * 48000 * 4 + 44;
 
         juce::MemoryBlock input;
         const auto size = source.getSize();
@@ -54,36 +97,60 @@ namespace DariusRender
             return result;
         }
 
-        juce::StringPairArray responseHeaders;
-        const auto options = juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress)
-            .withHttpRequestCmd("POST")
-            .withConnectionTimeoutMs(180000)
-            .withNumRedirectsToFollow(0)
-            .withExtraHeaders("Content-Type: audio/wav\r\n" + header)
-            .withStatusCode(&result.status)
-            .withResponseHeaders(&responseHeaders);
-        auto stream = ServiceRequests::open(endpoint.withPOSTData(input), options);
-        if (result.status == 503)
-            result.error = "darius is busy";
-        else if (result.status == 0)
-            result.error = "darius could not connect";
-        else if (result.status == 400 && stream != nullptr)
-            result.error = "darius: " + stream->readEntireStreamAsString().trim();
-        else if (result.status != 200)
-            result.error = "darius render failed (HTTP " + juce::String(result.status) + ")";
-        else if (stream == nullptr || !responseHeaders["Content-Type"].startsWithIgnoreCase("audio/wav"))
-            result.error = "darius returned an invalid WAV response";
-        else
+        return postForWav(endpoint, input, "Content-Type: audio/wav\r\n" + header);
+    }
+
+    // ---- MRT2 --------------------------------------------------------------------------
+    // POST /generate plays MRT2 from notes in beats and styles.
+
+    // darius counts whole beats to a bar. Quarter notes are what a pulse should follow, so they
+    // are the beat wherever a bar holds a whole number of them, 6/8 included.
+    struct Meter
+    {
+        double bpm = 0.0;
+        int beatsPerBar = 4;
+        double beatsPerQuarter = 1.0;
+        bool known() const { return bpm > 0.0; }
+    };
+
+    // From a host's tempo in quarter notes, its tempo in the meter's own beats, and the meter's numerator.
+    inline Meter meterFor(double quarterBpm, double beatBpm, int numerator)
+    {
+        if (quarterBpm <= 0.0 || beatBpm <= 0.0 || numerator < 1 || numerator > 32)
+            return {};
+        const double beatsPerQuarter = beatBpm / quarterBpm;
+        const double quarters = numerator / beatsPerQuarter;
+        const int whole = juce::roundToInt(quarters);
+        if (whole >= 1 && std::abs(quarters - whole) < 1.0e-6)
+            return { quarterBpm, whole, 1.0 };
+        return { beatBpm, numerator, beatsPerQuarter };
+    }
+
+    // How many bars a clip fills, as long as it was exported and at least one.
+    inline int barsFor(const yueymidi::Clip& clip, const Meter& meter)
+    {
+        const double beats = static_cast<double>(clip.endTick) / clip.ppq * meter.beatsPerQuarter;
+        return juce::jmax(1, static_cast<int>(std::ceil(beats / meter.beatsPerBar - 1.0e-6)));
+    }
+
+    inline void addNotes(juce::Array<juce::var>& notes, const yueymidi::Clip& clip, const Meter& meter)
+    {
+        const double beats = meter.beatsPerQuarter / clip.ppq;
+        for (const auto& note : clip.notes)
         {
-            stream->readIntoMemoryBlock(result.wav, maxOutputBytes + 1);
-            const auto expected = responseHeaders["Content-Length"].getLargeIntValue();
-            if (result.wav.getSize() > maxOutputBytes || result.wav.getSize() <= 44
-                || (expected > 0 && result.wav.getSize() != static_cast<size_t>(expected)))
-                result.error = "darius returned an incomplete or oversized WAV";
-            result.primedFrames = responseHeaders["X-MRT-Primed-Frames"].getIntValue();
-            result.truncatedSeconds = responseHeaders["X-MRT-Truncated-Seconds"].getIntValue();
+            auto entry = std::make_unique<juce::DynamicObject>();
+            entry->setProperty("beat", static_cast<double>(note.onset) * beats);
+            entry->setProperty("beats", static_cast<double>(note.duration) * beats);
+            entry->setProperty("pitch", note.pitch);
+            notes.add(juce::var(entry.release()));
         }
-        return result;
+    }
+
+    inline Result generate(const juce::URL& endpoint, const juce::var& request)
+    {
+        const auto body = juce::JSON::toString(request, true);
+        return postForWav(endpoint, juce::MemoryBlock(body.toRawUTF8(), body.getNumBytesAsUTF8()),
+                          "Content-Type: application/json");
     }
 
     // ---- the remote backend ----------------------------------------------------------
@@ -101,9 +168,9 @@ namespace DariusRender
         return stream != nullptr ? juce::JSON::parse(stream->readEntireStreamAsString()) : juce::var();
     }
 
-    // At most maxSeconds of the source, as 16-bit FLAC (WAV without FLAC support),
+    // At most maxSeconds of the source at 16 bits, as WAV or as FLAC (WAV without FLAC support),
     // so an upload stays a few tens of megabytes whatever the source's format.
-    inline bool encodeUpload(const juce::File& source, int maxSeconds, juce::MemoryBlock& out, bool& trimmed)
+    inline bool encodeUpload(const juce::File& source, int maxSeconds, juce::MemoryBlock& out, bool& trimmed, bool asWav = false)
     {
         juce::AudioFormatManager formats;
         formats.registerBasicFormats();
@@ -116,12 +183,15 @@ namespace DariusRender
         trimmed = frames < reader->lengthInSamples;
 
         auto stream = std::make_unique<juce::MemoryOutputStream>(out, false);
+        juce::WavAudioFormat wav;
+        juce::AudioFormat* format = &wav;
        #if JUCE_USE_FLAC
-        juce::FlacAudioFormat format;
+        juce::FlacAudioFormat flac;
+        if (!asWav) format = &flac;
        #else
-        juce::WavAudioFormat format;
+        juce::ignoreUnused(asWav);
        #endif
-        std::unique_ptr<juce::AudioFormatWriter> writer(format.createWriterFor(
+        std::unique_ptr<juce::AudioFormatWriter> writer(format->createWriterFor(
             stream.get(), reader->sampleRate, reader->numChannels, 16, {}, 0));
         if (writer == nullptr)
             return false;
@@ -129,6 +199,71 @@ namespace DariusRender
         const bool written = writer->writeFromAudioReader(*reader, 0, frames);
         writer.reset();
         return written && out.getSize() > 0;
+    }
+
+    // ---- MRT2 from audio ----------------------------------------------------------------
+    // POST /transcribe writes out the melody and chords of a recording, in beats of `bpm`. It needs
+    // the audio tools that gary4local adds to darius.
+
+    struct Heard
+    {
+        juce::var notes; // "melody", "chords", "seconds", and "trimmedTo" if the source was longer
+        juce::String error;
+        int status = 0;
+    };
+
+    inline Heard transcribe(const juce::URL& endpoint, const juce::File& source, double bpm, int maxSeconds)
+    {
+        Heard heard;
+        juce::MemoryBlock wav;
+        bool trimmed = false;
+        if (!encodeUpload(source, maxSeconds, wav, trimmed, true))
+        {
+            heard.error = "could not read the source audio";
+            return heard;
+        }
+        auto request = std::make_unique<juce::DynamicObject>();
+        request->setProperty("bpm", bpm);
+        request->setProperty("audio_data", juce::Base64::toBase64(wav.getData(), wav.getSize()));
+        wav.reset();
+        const auto body = juce::JSON::toString(juce::var(request.release()), true);
+        const auto options = juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress)
+            .withHttpRequestCmd("POST")
+            .withConnectionTimeoutMs(180000)
+            .withNumRedirectsToFollow(0)
+            .withExtraHeaders("Content-Type: application/json")
+            .withStatusCode(&heard.status);
+        const auto stream = ServiceRequests::open(endpoint.withPOSTData(body), options);
+        heard.error = problemWith(heard.status, stream.get(), "transcription");
+        if (heard.error.isNotEmpty())
+            return heard;
+        heard.notes = stream != nullptr ? juce::JSON::parse(stream->readEntireStreamAsString()) : juce::var();
+        if (!heard.notes["melody"].isArray() || !heard.notes["chords"].isArray() || static_cast<double>(heard.notes["seconds"]) <= 0.0)
+            heard.error = "darius returned an invalid transcription";
+        else if (trimmed)
+            heard.notes.getDynamicObject()->setProperty("trimmedTo", maxSeconds);
+        return heard;
+    }
+
+    // `request` with the parts of `notes` it asks for, as long as the audio they came from.
+    // Without any it is void, since MRT2 would make something up.
+    inline juce::var addHeard(const juce::var& request, const juce::var& notes)
+    {
+        const auto parts = request["parts"].toString();
+        juce::Array<juce::var> wanted;
+        for (const auto* part : { "melody", "chords" })
+            if (parts == "both" || parts == part)
+                if (const auto* list = notes[part].getArray())
+                    wanted.addArray(*list);
+        if (wanted.isEmpty())
+            return {};
+        auto complete = std::make_unique<juce::DynamicObject>();
+        if (const auto* asked = request.getDynamicObject())
+            for (const auto& property : asked->getProperties())
+                complete->setProperty(property.name, property.value);
+        complete->setProperty("notes", wanted);
+        complete->setProperty("seconds", notes["seconds"]);
+        return juce::var(complete.release());
     }
 
     // `report(percent, status)`: percent is -1 while queued; status is a line for the

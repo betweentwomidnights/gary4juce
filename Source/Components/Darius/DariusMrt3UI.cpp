@@ -5,8 +5,6 @@
 #include "../../Utils/ScrollingPanel.h"
 #include "../../Utils/Theme.h"
 
-#include <algorithm>
-
 namespace
 {
     constexpr int kOuterMargin = 12;
@@ -21,31 +19,6 @@ namespace
 
     // Each role's bit: bass 1, drums 2, other 4, in roleIds order.
     constexpr int roleBits[] { 1, 2, 4, 3, 5, 6, 7 };
-
-    // What the dice offers, the same list as MRTIPlug2Demo's. Instruments are
-    // only offered for a part MRT3 is playing, so drums rolls drum styles.
-    struct Suggestion { int category; int roles; const char* text; };
-    constexpr Suggestion suggestions[] {
-        {0, 1, "Bass guitar"}, {0, 1, "Upright bass"}, {0, 1, "Synth bass"},
-        {0, 1, "Round electric bass with syncopated plucks"}, {0, 1, "Deep dub sub-bass"},
-        {0, 1, "Warm upright jazz bass"}, {0, 1, "Rubbery analog synth bass"},
-        {0, 2, "Congas"}, {0, 2, "Tambourine"}, {0, 2, "Brush kit"},
-        {0, 2, "Roomy acoustic kit with ghost snares"}, {0, 2, "Brushed snare and soft ride cymbal"},
-        {0, 2, "Punchy drum machine with tight hats"}, {0, 2, "Hand percussion and shakers"},
-        {0, 4, "Saxophone"}, {0, 4, "Breathy tenor saxophone"}, {0, 4, "Alto saxophone solo"},
-        {0, 4, "Trumpet"}, {0, 4, "Muted trumpet solo"}, {0, 4, "Trombone"},
-        {0, 4, "Flute"}, {0, 4, "Clarinet"}, {0, 4, "Oboe"},
-        {0, 4, "Violin"}, {0, 4, "Pizzicato cello"}, {0, 4, "Harp"},
-        {0, 4, "Felt piano"}, {0, 4, "Hammond organ"}, {0, 4, "Vibraphone"},
-        {0, 4, "Fingerpicked nylon-string guitar"}, {0, 4, "Slide guitar"}, {0, 4, "Analog synth lead"},
-        {0, 4, "Warm Rhodes chords"}, {0, 4, "Airy flute counter-melody"},
-        {0, 4, "Soft analog pads"}, {0, 4, "Muted brass stabs"},
-        {1, 7, "Dreamy and spacious with a soft touch"}, {1, 7, "Dark, driving, and syncopated"},
-        {1, 7, "Laid-back, dusty, and intimate"}, {1, 7, "Bright, playful, and bouncy"},
-        {1, 7, "Loose and warm with a live-room feel"}, {1, 7, "Tense and sparse with lots of space"},
-        {2, 7, "Liquid drum and bass"}, {2, 7, "Broken-beat neo-soul"}, {2, 7, "UK garage two-step"},
-        {2, 7, "Dub reggae"}, {2, 7, "Disco funk"}, {2, 7, "Ambient jazz"}, {2, 7, "Downtempo trip-hop"}
-    };
 
     // MRT3's recommended values. The guidance ranges and steps are the ones it was trained on.
     constexpr double defaultStyleGuidance = 1.4, defaultAudioGuidance = 0.6, defaultRoleGuidance = 3.6;
@@ -121,18 +94,11 @@ DariusMrt3UI::DariusMrt3UI()
     content.addAndMakeVisible(styleLabel(tempoLabel, {}));
     tempoLabel.setJustificationType(juce::Justification::centredRight);
 
-    content.addAndMakeVisible(styleLabel(stylesLabel, "styles"));
-    addStyleButton.setButtonText("+");
-    addStyleButton.setButtonStyle(CustomButton::ButtonStyle::Darius);
-    addStyleButton.setTooltip("add a style. weights are relative, and empty styles are skipped");
-    addStyleButton.onClick = [this]
-    {
-        addStyleRow({}, 1.0);
-        resized();
-        stateChanged();
-    };
-    content.addAndMakeVisible(addStyleButton);
-    addStyleRow({}, 1.0);
+    // The dice only suggests instruments for the parts MRT3 is playing.
+    styles.partsToSuggest = [this] { return roleBits[juce::jlimit(0, roleIds.size() - 1, roleBox.getSelectedId() - 1)]; };
+    styles.onChange = [this] { stateChanged(); };
+    styles.onRowsChanged = [this] { resized(); };
+    content.addAndMakeVisible(styles);
 
     advancedButton.setButtonText("advanced");
     advancedButton.setButtonStyle(CustomButton::ButtonStyle::Darius);
@@ -245,23 +211,7 @@ int DariusMrt3UI::layoutContent(int width)
     tempoLabel.setBounds(row);
     area.removeFromTop(10);
 
-    row = area.removeFromTop(kRowHeight);
-    stylesLabel.setBounds(row.removeFromLeft(70));
-    addStyleButton.setBounds(row.removeFromRight(22));
-    area.removeFromTop(4);
-
-    for (auto& style : styleRows)
-    {
-        row = area.removeFromTop(kRowHeight);
-        style.remove->setBounds(row.removeFromRight(22));
-        row.removeFromRight(4);
-        style.dice->setBounds(row.removeFromRight(20).withSizeKeepingCentre(18, 18));
-        row.removeFromRight(4);
-        style.text->setBounds(row.removeFromLeft(juce::roundToInt(row.getWidth() * 0.6f)));
-        style.weight->setBounds(row.reduced(4, 6));
-        area.removeFromTop(6);
-    }
-
+    styles.setBounds(area.removeFromTop(styles.getPreferredHeight()));
     area.removeFromTop(4);
     row = area.removeFromTop(kRowHeight);
     advancedButton.setBounds(row.removeFromLeft(110));
@@ -294,67 +244,6 @@ int DariusMrt3UI::layoutContent(int width)
     hintLabel.setBounds(area.removeFromTop(18));
     area.removeFromTop(4);
     return area.getY() - top;
-}
-
-void DariusMrt3UI::addStyleRow(const juce::String& text, double weight)
-{
-    if (static_cast<int>(styleRows.size()) >= maxStyles)
-        return;
-
-    StyleRow row;
-    row.text = std::make_unique<CustomTextEditor>();
-    row.text->setMultiLine(false);
-    row.text->setReturnKeyStartsNewLine(false);
-    row.text->setTextToShowWhenEmpty("style, instrument, mood or genre", juce::Colour(0xff666666));
-    row.text->setText(text, juce::dontSendNotification);
-    row.text->onTextChange = [this] { stateChanged(); };
-
-    row.weight = std::make_unique<CustomSlider>();
-    row.weight->setRange(0.0, 1.0, 0.01);
-    row.weight->setValue(juce::jlimit(0.0, 1.0, weight), juce::dontSendNotification);
-    row.weight->setThemeColors(Theme::Colors::ButtonInactive, Theme::Colors::Darius,
-                               Theme::Colors::TextPrimary, Theme::Colors::TextSecondary);
-    row.weight->setTooltip("relative weight. zero mutes this style");
-    row.weight->onValueChange = [this] { stateChanged(); };
-
-    auto* editor = row.text.get();
-    row.dice = std::make_unique<CustomButton>();
-    row.dice->setButtonStyle(CustomButton::ButtonStyle::Darius);
-    row.dice->setTooltip("roll a style");
-    auto* dice = row.dice.get();
-    row.dice->onClick = [this, editor] { rollStyle(editor); };
-    row.dice->onPaint = [dice](juce::Graphics& g, juce::Rectangle<int> bounds)
-    {
-        drawDice(g, bounds.toFloat().reduced(1), dice->isMouseOver(), dice->isDown());
-    };
-
-    row.remove = std::make_unique<CustomButton>();
-    row.remove->setButtonText("-");
-    row.remove->setButtonStyle(CustomButton::ButtonStyle::Darius);
-    row.remove->setTooltip("remove this style");
-    auto* remove = row.remove.get();
-    row.remove->onClick = [this, remove]
-    {
-        for (size_t i = 0; i < styleRows.size(); ++i)
-            if (styleRows[i].remove.get() == remove)
-            {
-                // Removing the clicked button's row from inside its own click is
-                // unsafe, so let the click finish first.
-                const juce::Component::SafePointer<DariusMrt3UI> safe(this);
-                const int index = static_cast<int>(i);
-                juce::MessageManager::callAsync([safe, index]
-                {
-                    if (safe != nullptr) safe->removeStyleRow(index);
-                });
-                return;
-            }
-    };
-
-    for (auto* component : { static_cast<juce::Component*>(row.text.get()), static_cast<juce::Component*>(row.weight.get()),
-                             static_cast<juce::Component*>(row.dice.get()), static_cast<juce::Component*>(row.remove.get()) })
-        content.addAndMakeVisible(component);
-    styleRows.push_back(std::move(row));
-    updateEnablement();
 }
 
 void DariusMrt3UI::setupSoundSlider(CustomSlider& slider, juce::Label& label, const juce::String& name,
@@ -415,16 +304,6 @@ void DariusMrt3UI::addSoundSettings(juce::DynamicObject& request)
     request.setProperty("styleGuidance", styleGuidanceSlider.getValue());
     request.setProperty("audioGuidance", audioGuidanceSlider.getValue());
     request.setProperty("roleGuidance", roleGuidanceSlider.getValue());
-}
-
-void DariusMrt3UI::removeStyleRow(int index)
-{
-    if (!juce::isPositiveAndBelow(index, static_cast<int>(styleRows.size())) || styleRows.size() <= 1)
-        return;
-    styleRows.erase(styleRows.begin() + index);
-    updateEnablement();
-    resized();
-    stateChanged();
 }
 
 void DariusMrt3UI::setServerStatus(const juce::String& problem, const juce::String& location)
@@ -492,38 +371,6 @@ void DariusMrt3UI::setVisibleForTab(bool visible)
     if (visible) toFront(false);
 }
 
-void DariusMrt3UI::rollStyle(CustomTextEditor* editor)
-{
-    auto row = std::find_if(styleRows.begin(), styleRows.end(),
-                            [editor](const StyleRow& candidate) { return candidate.text.get() == editor; });
-    if (row == styleRows.end())
-        return;
-
-    const int role = roleBits[juce::jlimit(0, roleIds.size() - 1, roleBox.getSelectedId() - 1)];
-    const int category = row->diceCategory;
-    row->diceCategory = (category + 1) % 3;
-
-    // Prefer a style no row is using; failing that, anything but this row's own.
-    const auto inUse = [this](const char* text)
-    {
-        return std::any_of(styleRows.begin(), styleRows.end(),
-                           [text](const StyleRow& other) { return other.text->getText() == text; });
-    };
-    std::vector<const char*> choices;
-    for (const auto& suggestion : suggestions)
-        if (suggestion.category == category && (suggestion.roles & role) && !inUse(suggestion.text))
-            choices.push_back(suggestion.text);
-    if (choices.empty())
-        for (const auto& suggestion : suggestions)
-            if (suggestion.category == category && (suggestion.roles & role) && editor->getText() != suggestion.text)
-                choices.push_back(suggestion.text);
-    if (choices.empty())
-        return;
-
-    editor->setText(choices[(size_t) juce::Random::getSystemRandom().nextInt((int) choices.size())],
-                    juce::sendNotification);
-}
-
 juce::String DariusMrt3UI::getRole() const
 {
     return roleIds[juce::jlimit(0, roleIds.size() - 1, roleBox.getSelectedId() - 1)];
@@ -534,22 +381,6 @@ int DariusMrt3UI::getPrimeBars() const
     if (!primingBox.isEnabled())
         return 0;
     return primeChoices[juce::jlimit(0, 3, primingBox.getSelectedId() - 1)];
-}
-
-juce::Array<juce::var> DariusMrt3UI::getStyles() const
-{
-    juce::Array<juce::var> styles;
-    for (const auto& row : styleRows)
-    {
-        const auto text = row.text->getText().trim();
-        if (text.isEmpty() || row.weight->getValue() <= 0.0)
-            continue;
-        auto style = std::make_unique<juce::DynamicObject>();
-        style->setProperty("text", text);
-        style->setProperty("weight", row.weight->getValue());
-        styles.add(juce::var(style.release()));
-    }
-    return styles;
 }
 
 void DariusMrt3UI::updateSourceButtons()
@@ -567,9 +398,6 @@ void DariusMrt3UI::updateEnablement()
     generateButton.setTooltip(serverProblem.isNotEmpty() ? serverProblem
                               : !sourceReady ? juce::String(audioSourceRecording ? "record something first" : "no output yet")
                               : juce::String());
-    addStyleButton.setEnabled(static_cast<int>(styleRows.size()) < maxStyles);
-    for (auto& row : styleRows)
-        row.remove->setVisible(styleRows.size() > 1);
 }
 
 void DariusMrt3UI::stateChanged()
@@ -582,15 +410,7 @@ juce::String DariusMrt3UI::serializeState() const
     auto state = std::make_unique<juce::DynamicObject>();
     state->setProperty("role", getRole());
     state->setProperty("primingBars", primeChoices[juce::jlimit(0, 3, primingBox.getSelectedId() - 1)]);
-    juce::Array<juce::var> styles;
-    for (const auto& row : styleRows)
-    {
-        auto style = std::make_unique<juce::DynamicObject>();
-        style->setProperty("text", row.text->getText());
-        style->setProperty("weight", row.weight->getValue());
-        styles.add(juce::var(style.release()));
-    }
-    state->setProperty("styles", styles);
+    state->setProperty("styles", styles.getState());
     state->setProperty("advancedOpen", advancedOpen);
     state->setProperty("seed", seedEditor.getText());
     state->setProperty("useSeed", useSeedToggle.getToggleState());
@@ -616,12 +436,7 @@ void DariusMrt3UI::restoreState(const juce::String& json)
             if (primeChoices[i] == bars)
                 primingBox.setSelectedId(i + 1, juce::dontSendNotification);
     }
-    if (const auto* styles = state.getProperty("styles", {}).getArray(); styles != nullptr && !styles->isEmpty())
-    {
-        styleRows.clear();
-        for (const auto& style : *styles)
-            addStyleRow(style.getProperty("text", {}).toString(), static_cast<double>(style.getProperty("weight", 1.0)));
-    }
+    styles.setState(state.getProperty("styles", {}));
     // setValue clamps to each slider's range and snaps to its step.
     const auto restore = [&state](CustomSlider& slider, const char* key)
     {
@@ -639,19 +454,4 @@ void DariusMrt3UI::restoreState(const juce::String& json)
     updateSeedEditor();
     updateEnablement();
     setAdvancedOpen(static_cast<bool>(state.getProperty("advancedOpen", false)));
-}
-
-void DariusMrt3UI::drawDice(juce::Graphics& g, juce::Rectangle<float> bounds, bool hovered, bool pressed)
-{
-    const auto background = pressed ? Theme::Colors::Darius
-                          : hovered ? Theme::Colors::Darius.brighter(0.3f)
-                                    : Theme::Colors::Darius.withAlpha(0.8f);
-    g.setColour(background);
-    g.fillRoundedRectangle(bounds, 2.0f);
-    g.setColour(pressed ? Theme::Colors::Background : juce::Colours::white);
-    const float radius = bounds.getWidth() * 0.12f;
-    const float offset = bounds.getWidth() * 0.25f;
-    const auto centre = bounds.getCentre();
-    for (const auto [dx, dy] : { std::pair { 0.f, 0.f }, { -1.f, -1.f }, { 1.f, -1.f }, { -1.f, 1.f }, { 1.f, 1.f } })
-        g.fillEllipse(centre.x + dx * offset - radius, centre.y + dy * offset - radius, radius * 2, radius * 2);
 }

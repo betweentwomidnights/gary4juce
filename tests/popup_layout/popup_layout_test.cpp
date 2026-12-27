@@ -331,7 +331,7 @@ int PopupLayoutTest::run(const juce::File& root)
         check(!session.exists() && editor.sa3Lanes.open && editor.sa3LanePanelShown(),
               "closing deletes temporary stems and restores automation");
         editor.sa3Lanes.open = false;
-        editor.updateSA3LanePanel();
+        editor.updateLanePanel();
         check(editor.getWidth() == 400, "compact returns to normal width after both panels close");
 
         editor.showStorageSettings();
