@@ -2598,6 +2598,9 @@ public:
         addTransform(dropChordsButton, "no chords", "drop_chords",
                      "removes the chord symbols so " + model + " harmonises the melody itself. "
                      "on a score with no melody that leaves it very little to go on");
+        addTransform(rephraseButton, "Rephrase in 6/8", "rephrase_6_8",
+                     "rephrase both voices around two dotted-quarter beats per bar. "
+                     "keeps the pitches and chord order, and adjusts the tempo");
 
         const juce::String pitchTip =
             "transpose: drag up or down to move every note, the key and the chords by "
@@ -2705,6 +2708,12 @@ public:
                 pitchKnob.setBounds(row.removeFromLeft(40));
                 pitchLabel.setBounds(row.removeFromLeft(52));
                 row.removeFromLeft(6);
+            }
+            if (rephraseButton.isVisible())
+            {
+                auto rephraseBounds = row.getWidth() < 385 ? area.removeFromBottom(30).removeFromLeft(130)
+                                                            : row.removeFromLeft(130);
+                rephraseButton.setBounds(rephraseBounds.reduced(1, 4));
             }
             std::vector<juce::Component*> rest;
             for (auto* button : { &melodyToInsButton, &swapButton, &dropChordsButton })
@@ -2819,6 +2828,8 @@ private:
             return "there are no chord symbols to remove";
         if (op == "swap_lanes")
             return "both lanes are empty";
+        if (op == "rephrase_6_8")
+            return "the score is already in 6/8";
         return "nothing to change";
     }
 
@@ -2993,7 +3004,7 @@ private:
     CustomComboBox followBox;
     CustomButton copyButton, revertButton, renderButton, closeButton;
     CustomButton halfTimeButton, doubleTimeButton, melodyToInsButton, swapButton,
-                 dropChordsButton, undoButton;
+                 dropChordsButton, rephraseButton, undoButton;
     juce::Slider pitchKnob;
     juce::Label pitchLabel;
     std::vector<CustomButton*> transformButtons;
