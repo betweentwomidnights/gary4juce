@@ -503,6 +503,7 @@ private:
         bool fromMidi = false;
     };
     AceMusicJob aceMusicJob;
+    double editedScoreTempo = 0.0;  // the Q: of the score editor's render in flight, or 0
     void setupAceMusicUI();
     void readAceMusicJob(YueyUI::SubTab tab);
     juce::DynamicObject::Ptr makeAceMusicPayload() const;

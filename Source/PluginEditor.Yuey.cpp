@@ -4,10 +4,9 @@
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "Yuey/AceMusicPrompts.h"
+#include "Yuey/YueyScoreMeter.h"
 #include "Yuey/YueyScoreTempo.h"
 #include "Components/Yuey/YueyStylePrompts.h"
-
-#include <map>
 
 namespace
 {
@@ -184,8 +183,11 @@ juce::String makeYueyScaffoldAbc(double bpm,
                                  const juce::String& meter,
                                  int bars,
                                  int variation,
-                                 bool fractionalBpm = false)
+                                 bool fractionalBpm = false,
+                                 bool pairedSevens = false)  // see YueyScoreMeter.h; `meter` is then 7/8
 {
+    if (pairedSevens)
+        bpm *= 2.0;
     const bool minor = yueyKeyIsMinor(key);
     const int tonic = yueyTonicPitchClass(key);
     const auto& progressions = minor ? yueyMinorProgressions() : yueyMajorProgressions();
@@ -207,7 +209,7 @@ juce::String makeYueyScaffoldAbc(double bpm,
     juce::StringArray out;
     out.add("X:1");
     out.add("T:");
-    out.add("M:" + juce::String(num) + "/" + juce::String(den));
+    out.add(pairedSevens ? juce::String("M:4/4") : "M:" + juce::String(num) + "/" + juce::String(den));
     out.add("L:1/16");
     out.add("Q:1/4=" + yuey::abcTempoText(juce::jlimit(20.0, 400.0, bpm), fractionalBpm));
     out.add("V: Vocal clef=treble name=\"Vocal Melody\" snm=\"Vocal\"");
@@ -215,6 +217,15 @@ juce::String makeYueyScaffoldAbc(double bpm,
     out.add("K:" + yueyAbcKey(tonic, minor));
 
     const juce::String restBar = "z" + juce::String(unitsPerBar) + "|";
+    const auto addVoices = [&out](const juce::String& meter, const juce::String& vocal, const juce::String& ins)
+    {
+        out.add("V: Vocal");
+        if (meter.isNotEmpty()) out.add(meter);
+        out.add(vocal);
+        out.add("V: Ins");
+        if (meter.isNotEmpty()) out.add(meter);
+        out.add(ins);
+    };
     static const char* kSections[] = { "intro", "verse", "chorus", "outro" };
 
     int bar = 0;
@@ -237,6 +248,7 @@ juce::String makeYueyScaffoldAbc(double bpm,
         auto& position = chorus ? chorusPosition : versePosition;
         const int length = (int)set.size();
 
+        out.add(juce::String("% ") + section);
         juce::String vocal, ins;
         for (int i = 0; i < n; ++i)
         {
@@ -248,15 +260,17 @@ juce::String makeYueyScaffoldAbc(double bpm,
             if (chord == lastChord)
                 chord = yueyChordName(tonic, set[(size_t)((index + 1) % length)]);
             lastChord = chord;
+            if (pairedSevens)
+            {
+                addVoices(bar + i > 0 ? "M:4/4" : "", "\"" + chord + "\"z16|", yuey::sevensBacking(chord, true));
+                addVoices("M:3/4", "Z|", yuey::sevensBacking(chord, false));
+                continue;
+            }
             vocal << "\"" << chord << "\"" << restBar;
             ins << restBar;
         }
-
-        out.add(juce::String("% ") + section);
-        out.add("V: Vocal");
-        out.add(vocal);
-        out.add("V: Ins");
-        out.add(ins);
+        if (!pairedSevens)
+            addVoices({}, vocal, ins);
         bar += n;
         ++block;
     }
@@ -650,63 +664,6 @@ void parseMeter(const juce::String& meter, int& numerator, int& denominator)
     }
 }
 
-// ACE Music renders to a length in seconds rather than reading it off the
-// score, so a score's own length is counted here.
-struct ScoreLength
-{
-    double seconds = 0.0;  // 0 when the tempo, meter or bars are missing
-    int bars = 0;
-};
-
-ScoreLength measureAbcScore(const juce::String& abc)
-{
-    const auto fraction = [](const juce::String& text)
-    {
-        const auto parts = juce::StringArray::fromTokens(text.trim(), "/", "");
-        if (parts.size() != 2 || parts[0].getIntValue() <= 0 || parts[1].getIntValue() <= 0)
-            return 0.0;
-        return static_cast<double>(parts[0].getIntValue()) / parts[1].getIntValue();
-    };
-    double meter = 0.0, quarterBpm = 0.0;
-    juce::String voice;
-    std::map<juce::String, int> bars;
-    juce::StringArray lines;
-    lines.addLines(abc);
-    for (const auto& raw : lines)
-    {
-        const auto line = raw.upToFirstOccurrenceOf("%", false, false).trim();
-        if (line.isEmpty())
-            continue;
-        if (line.startsWith("M:"))
-            meter = fraction(line.substring(2));
-        else if (line.startsWith("Q:"))
-            quarterBpm = 4.0 * fraction(line.substring(2).upToFirstOccurrenceOf("=", false, false))
-                * line.fromFirstOccurrenceOf("=", false, false).getDoubleValue();
-        else if (line.startsWith("V:"))
-            voice = line.substring(2).trim().upToFirstOccurrenceOf(" ", false, false);
-        else if (line.length() < 2 || line[1] != ':')
-        {
-            // SheetSage2 and the MIDI importer write one completed measure per barline.
-            // Count each voice separately and treat a double barline as one boundary.
-            bool inBarline = true;
-            for (const auto c : line)
-            {
-                if (c == '|')
-                {
-                    if (!inBarline)
-                        ++bars[voice];
-                    inBarline = true;
-                }
-                else if (juce::CharacterFunctions::isLetter(c))
-                    inBarline = false;
-            }
-        }
-    }
-    int count = 0;
-    for (const auto& [name, length] : bars)
-        count = juce::jmax(count, length);
-    return { quarterBpm > 0.0 ? 240.0 * meter * count / quarterBpm : 0.0, count };
-}
 }  // namespace
 
 void Gary4juceAudioProcessorEditor::readYueyMidi(YueyMidiInput& input, const juce::File& file)
@@ -1070,7 +1027,21 @@ void Gary4juceAudioProcessorEditor::sendToAceMusic()
         auto payload = makeAceMusicPayload();
         const auto key = ui.getKey();
         const bool noKey = ui.isKeyNone();
-        const bool planning = ui.getCreateLetYueyPlan();
+        // Its own plans come out in 4/4, so sevens always start from our chords.
+        const bool sevens = aceMusicJob.meterNumerator == 7 && aceMusicJob.meterDenominator == 8;
+        if (sevens && noKey)
+        {
+            showStatusMessage("pick a key for 7/8 - ACE Music needs a written score to play it", 5000);
+            return;
+        }
+        if (sevens && aceMusicJob.bpm > 200.0)
+        {
+            showStatusMessage("7/8 with ACE Music goes up to 200 bpm", 4000);
+            return;
+        }
+        const bool planning = ui.getCreateLetYueyPlan() && !sevens;
+        if (sevens)
+            aceMusicJob.naturalLength = false;
         if (!planning && !noKey)
         {
             // We write the score, as on the yuey tab: chords over rests, so the
@@ -1078,7 +1049,7 @@ void Gary4juceAudioProcessorEditor::sendToAceMusic()
             const int variation = juce::Random::getSystemRandom().nextInt(
                 yueyScaffoldVariationCount(yueyKeyIsMinor(key)));
             payload->setProperty("abc", makeYueyScaffoldAbc(aceMusicJob.bpm, key, ui.getMeter(),
-                                                            aceMusicJob.bars, variation, true));
+                                                            aceMusicJob.bars, variation, true, sevens));
         }
         else
         {
@@ -1197,15 +1168,16 @@ void Gary4juceAudioProcessorEditor::renderAceMusicScore(const juce::String& sour
         return;
     }
     const auto abc = retimeAbcTempo(source, aceMusicJob.bpm, true);
-    const auto length = measureAbcScore(abc);
-    if (length.seconds <= 0.0 || length.bars <= 0)
+    const auto length = yuey::readScoreShape(abc);
+    const double seconds = length.seconds();
+    if (seconds <= 0.0 || length.bars <= 0)
     {
         handleGenerationFailure(job + " failed: could not count the score's bars");
         return;
     }
     const double added = continuing && !aceMusicJob.naturalLength
-        ? aceMusicJob.bars * length.seconds / length.bars : 0.0;
-    if (length.seconds + added > kAceMusicMaximumSeconds)
+        ? aceMusicJob.bars * seconds / length.bars : 0.0;
+    if (seconds + added > kAceMusicMaximumSeconds)
     {
         handleGenerationFailure(job + " failed: at this tempo it is over ACE Music's 10 minute limit");
         return;
@@ -1215,12 +1187,12 @@ void Gary4juceAudioProcessorEditor::renderAceMusicScore(const juce::String& sour
     payload->setProperty(continuing ? "abc_prefix" : "abc", abc);
     const bool natural = continuing && aceMusicJob.naturalLength;
     if (!natural)
-        setAceMusicLength(*payload, length.seconds + added);
+        setAceMusicLength(*payload, seconds + added);
     submitSongJson("/generate", juce::JSON::toString(juce::var(payload.get())),
                    continuing ? ActiveOp::AceMusicContinue : ActiveOp::AceMusicRemix,
                    aceMusicJob.fromMidi ? (continuing ? "continuing from your midi" : "rendering your midi")
                        : continuing ? "continuing from transcribed score" : "remixing from transcribed score",
-                   natural ? std::optional<double>(length.seconds) : std::nullopt);
+                   natural ? std::optional<double>(seconds) : std::nullopt);
 }
 
 void Gary4juceAudioProcessorEditor::applyAceMusicPlanMetadata(const juce::String& abc)
@@ -1243,6 +1215,7 @@ void Gary4juceAudioProcessorEditor::submitSongJson(const juce::String& endpoint,
                                                    double audioSourceSeconds)
 {
     const bool aceMusic = isAceMusicOp(operation);
+    editedScoreTempo = 0.0;  // the score editor sets it again once this returns
     if (aceMusic)
         aceMusicHasProgress = false;
     const auto service = aceMusic ? ServiceType::AceMusic : ServiceType::Yuey;
@@ -1561,10 +1534,16 @@ void Gary4juceAudioProcessorEditor::attachYueyScore(juce::DynamicObject* complet
     // has to sit on the grid the user is working to. The original is untouched.
     const double hostBpm = juce::JUCEApplicationBase::isStandaloneApp()
         ? 0.0 : audioProcessor.getCurrentBPM();
-    score.workingAbc = hostBpm > 0.0 ? retimeAbcTempo(abc, hostBpm, aceMusic) : abc;
+    // A score they edited and rendered keeps its tempo: in 6/8 the one that fits
+    // the project's bars is not the project's own.
+    const bool edited = editedScoreTempo > 0.0 && std::abs(editedScoreTempo - score.originalTempo) < 0.51;
+    editedScoreTempo = 0.0;
+    const double projectTempo = yuey::projectTempoFor(abc, hostBpm);
+    score.workingAbc = hostBpm > 0.0 && !edited ? retimeAbcTempo(abc, projectTempo, aceMusic) : abc;
     score.workingTempo = readAbcTempo(score.workingAbc);
     score.syncedToHost = hostBpm > 0.0
-        && std::abs(score.workingTempo - (aceMusic ? hostBpm : (double) juce::roundToInt(hostBpm))) < 0.01;
+        && std::abs(score.workingTempo - (aceMusic ? projectTempo : (double) juce::roundToInt(projectTempo))) < 0.01;
+    const bool pairedSevens = yuey::readScoreShape(abc).pairedSevens;
 
     if (auto* midiFiles = completedResponse->getProperty("midi_files").getDynamicObject())
     {
@@ -1588,7 +1567,8 @@ void Gary4juceAudioProcessorEditor::attachYueyScore(juce::DynamicObject* complet
             if (!midiHasNotes(decoded.getMemoryBlock()))
                 continue; // a rested lane parses fine but plays nothing
 
-            score.midi.push_back({ name, decoded.getMemoryBlock() });
+            score.midi.push_back({ name, pairedSevens ? yuey::midiFromPairedSevens(decoded.getMemoryBlock())
+                                                      : decoded.getMemoryBlock() });
         }
     }
 
@@ -2598,9 +2578,25 @@ public:
         addTransform(dropChordsButton, "no chords", "drop_chords",
                      "removes the chord symbols so " + model + " harmonises the melody itself. "
                      "on a score with no melody that leaves it very little to go on");
-        addTransform(rephraseButton, "Rephrase in 6/8", "rephrase_6_8",
+        meterLabel.setText("rephrase in", juce::dontSendNotification);
+        meterLabel.setFont(juce::FontOptions(11.0f));
+        meterLabel.setColour(juce::Label::textColourId, Theme::Colors::TextSecondary);
+        addChildComponent(meterLabel);
+        addTransform(straightButton, "4/4", "rephrase_4_4",
+                     "turns a 6/8 score into 4/4. keeps the pitches and chord order, and adjusts "
+                     "the tempo so the bars last as long as they did");
+        addTransform(rephraseButton, "6/8", "rephrase_6_8",
                      "rephrase both voices around two dotted-quarter beats per bar. "
                      "keeps the pitches and chord order, and adjusts the tempo");
+        addTransform(sevensButton, "7/8", "rephrase_7_8",
+                     "turns 4/4 into 7/8 at the same tempo by halving the last beat of each bar. "
+                     "writes a bass line on the instrument lane so " + model + " feels the 7; an "
+                     "instrument melody moves to the vocal lane where that one rests. "
+                     "works best up to about 120 bpm");
+        addTransform(backingButton, "6/8 bass line", "backing_6_8",
+                     "writes a bass line on the instrument lane that marks both beats of a 6/8 "
+                     "score, for when " + model + " slips back into 4/4. an instrument melody "
+                     "moves to the vocal lane where that one rests");
 
         const juce::String pitchTip =
             "transpose: drag up or down to move every note, the key and the chords by "
@@ -2709,11 +2705,16 @@ public:
                 pitchLabel.setBounds(row.removeFromLeft(52));
                 row.removeFromLeft(6);
             }
-            if (rephraseButton.isVisible())
+            if (meterLabel.isVisible())
             {
-                auto rephraseBounds = row.getWidth() < 385 ? area.removeFromBottom(30).removeFromLeft(130)
-                                                            : row.removeFromLeft(130);
-                rephraseButton.setBounds(rephraseBounds.reduced(1, 4));
+                auto meters = area.removeFromBottom(30);
+                meterLabel.setBounds(meters.removeFromLeft(74));
+                for (auto* button : { &straightButton, &rephraseButton, &sevensButton })
+                    if (button->isVisible())
+                        button->setBounds(meters.removeFromLeft(54).reduced(1, 2));
+                meters.removeFromLeft(8);
+                if (backingButton.isVisible())
+                    backingButton.setBounds(meters.removeFromLeft(110).reduced(1, 2));
             }
             std::vector<juce::Component*> rest;
             for (auto* button : { &melodyToInsButton, &swapButton, &dropChordsButton })
@@ -2752,10 +2753,19 @@ private:
     void revalidate()
     {
         const auto check = checkYueyAbc(editor.getText());
-        status.setText(check.ok ? check.message : "check: " + check.message,
-                       juce::dontSendNotification);
-        status.setColour(juce::Label::textColourId,
-                         check.ok ? Theme::Colors::TextSecondary : juce::Colours::orange);
+        const auto shape = yuey::readScoreShape(editor.getText());
+        if (check.ok && shape.pairedSevens)
+        {
+            const bool fast = shape.musicalBpm() > 122.0;
+            setStatus(juce::String(shape.musicalBars()) + " bars of 7/8 at "
+                          + yuey::abcTempoText(shape.musicalBpm(), true)
+                          + (fast ? " bpm; this fast it often comes out in 4/4"
+                                  : " bpm, written as 4/4 + 3/4 at twice the tempo"),
+                      fast ? juce::Colours::orange : Theme::Colors::TextSecondary);
+            return;
+        }
+        setStatus(check.ok ? check.message : "check: " + check.message,
+                  check.ok ? Theme::Colors::TextSecondary : juce::Colours::orange);
     }
 
     void close()
@@ -2796,6 +2806,8 @@ private:
         pitchKnob.setVisible(pitch);
         pitchLabel.setVisible(pitch);
         any = any || pitch;
+        meterLabel.setVisible(straightButton.isVisible() || rephraseButton.isVisible()
+                              || sevensButton.isVisible() || backingButton.isVisible());
         undoButton.setVisible(any);
         undoButton.setEnabled(!busy && !history.empty());
         editsNote.setVisible(!any);
@@ -2830,6 +2842,12 @@ private:
             return "both lanes are empty";
         if (op == "rephrase_6_8")
             return "the score is already in 6/8";
+        if (op == "rephrase_4_4")
+            return "the score is already in 4/4";
+        if (op == "rephrase_7_8")
+            return "the score is already in 7/8";
+        if (op == "backing_6_8")
+            return "the bass line is already there";
         return "nothing to change";
     }
 
@@ -3004,7 +3022,8 @@ private:
     CustomComboBox followBox;
     CustomButton copyButton, revertButton, renderButton, closeButton;
     CustomButton halfTimeButton, doubleTimeButton, melodyToInsButton, swapButton,
-                 dropChordsButton, rephraseButton, undoButton;
+                 dropChordsButton, straightButton, rephraseButton, sevensButton, backingButton, undoButton;
+    juce::Label meterLabel;
     juce::Slider pitchKnob;
     juce::Label pitchLabel;
     std::vector<CustomButton*> transformButtons;
@@ -3028,7 +3047,11 @@ void Gary4juceAudioProcessorEditor::openYueyScoreEditor()
 
     const bool aceMusic = yueyScore.aceMusic;
     juce::String summary;
-    if (yueyScore.bars > 0)
+    const auto shape = yuey::readScoreShape(yueyScore.workingAbc);
+    if (shape.pairedSevens)
+        summary << shape.musicalBars() << " bars of 7/8 at "
+                << yuey::abcTempoText(shape.musicalBpm(), aceMusic) << " bpm";
+    else if (yueyScore.bars > 0)
         summary << yueyScore.bars << " bars";
     if (yueyScore.workingTempo > 0.0)
     {
@@ -3196,6 +3219,7 @@ void Gary4juceAudioProcessorEditor::renderYueyScore(const juce::String& abc, boo
 
     submitSongJson("/generate", juce::JSON::toString(juce::var(payload.get())),
                    ActiveOp::YueyGenerate, "rendering the edited score");
+    editedScoreTempo = readAbcTempo(abc);
 }
 
 void Gary4juceAudioProcessorEditor::renderEditedAceMusicScore(const juce::String& abc)
@@ -3222,7 +3246,7 @@ void Gary4juceAudioProcessorEditor::renderEditedAceMusicScore(const juce::String
         return;
     }
     // At the score's own tempo, unlike a remix: it is what they edited.
-    const double seconds = measureAbcScore(abc).seconds;
+    const double seconds = yuey::readScoreShape(abc).seconds();
     if (seconds <= 0.0 || seconds > kAceMusicMaximumSeconds)
     {
         showStatusMessage("use a score with a tempo, a meter and complete bars, up to 10 minutes", 5000);
@@ -3233,6 +3257,7 @@ void Gary4juceAudioProcessorEditor::renderEditedAceMusicScore(const juce::String
     setAceMusicLength(*payload, seconds);
     submitSongJson("/generate", juce::JSON::toString(juce::var(payload.get())),
                    ActiveOp::AceMusicGenerate, "rendering the edited score");
+    editedScoreTempo = readAbcTempo(abc);
 }
 
 void Gary4juceAudioProcessorEditor::recordYueyLastSeed(juce::DynamicObject* completedResponse,
