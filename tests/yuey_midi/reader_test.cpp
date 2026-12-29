@@ -255,12 +255,19 @@ static void pairedSevensCases()
     check(sevens.pairedSevens && sevens.bars == 8 && sevens.musicalBars() == 4, "four bars of 7/8 read as four");
     check(sevens.quarters == 28.0 && sevens.seconds() == 7.0, "and last four times seven eighths at 120 bpm");
     check(sevens.musicalBpm() == 120.0 && yuey::projectTempoFor(abc, 100.0) == 200.0, "at half the written tempo");
+    check(yuey::projectTempoFor(abc, 118.5) == 237.0 && yuey::projectTempoFor(abc, 119.7) == 239.0
+              && yuey::projectTempoFor(abc, 90.3) == 181.0, "7/8 is always written at a whole tempo");
+    const auto fractional = abc.replace("Q:1/4=240", "Q:1/4=239.4");
+    check(yuey::withPlayableTempo(fractional) == abc.replace("Q:1/4=240", "Q:1/4=239")
+              && yuey::withPlayableTempo(abc) == abc, "an edit that left a decimal is rounded, and only that");
 
     const auto plain = yuey::readScoreShape(header + "V: Vocal\nz16|z16|\nV: Ins\nz16|z16|\n");
     check(!plain.pairedSevens && plain.bars == 2 && plain.seconds() == 2.0, "4/4 is measured as before");
     const auto mixed = yuey::readScoreShape(header + "V: Vocal\nz16|z16|\nM:3/4\nz12|\nV: Ins\nz16|z16|\nM:3/4\nz12|\n");
     check(!mixed.pairedSevens && mixed.quarters == 11.0, "a short last bar shortens only itself");
     check(yuey::projectTempoFor(header + "V: Vocal\nz16|\nV: Ins\nz16|\n", 100.0) == 100.0, "other scores take the project's tempo");
+    const auto odd = header.replace("240", "119.7") + "V: Vocal\nz16|z16|\nV: Ins\nz16|z16|\n";
+    check(yuey::projectTempoFor(odd, 119.7) == 119.7 && yuey::withPlayableTempo(odd) == odd, "decimals included");
 
     check(yuey::sevensBacking("Am", true) == "=A,4=A4=A,4=A4|" && yuey::sevensBacking("F#m7", false) == "^F4^f4^f4|"
               && yuey::sevensBacking("C", true) == "=C4=c4=C4=c4|", "the bass line starts each group low");

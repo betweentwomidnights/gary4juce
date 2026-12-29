@@ -187,7 +187,7 @@ juce::String makeYueyScaffoldAbc(double bpm,
                                  bool pairedSevens = false)  // see YueyScoreMeter.h; `meter` is then 7/8
 {
     if (pairedSevens)
-        bpm *= 2.0;
+        bpm = yuey::sevensTempoFor(bpm);
     const bool minor = yueyKeyIsMinor(key);
     const int tonic = yueyTonicPitchClass(key);
     const auto& progressions = minor ? yueyMinorProgressions() : yueyMajorProgressions();
@@ -1066,7 +1066,8 @@ void Gary4juceAudioProcessorEditor::sendToAceMusic()
             naturalSource = 0.0;
         else
         {
-            const double seconds = aceMusicJob.bars * barSeconds;
+            const double written = sevens ? yuey::sevensTempoFor(aceMusicJob.bpm) / 2.0 : aceMusicJob.bpm;
+            const double seconds = aceMusicJob.bars * barSeconds * aceMusicJob.bpm / written;
             if (seconds > kAceMusicMaximumSeconds)
             {
                 showStatusMessage("that many bars is over ACE Music's 10 minute limit", 5000);
@@ -1539,11 +1540,12 @@ void Gary4juceAudioProcessorEditor::attachYueyScore(juce::DynamicObject* complet
     const bool edited = editedScoreTempo > 0.0 && std::abs(editedScoreTempo - score.originalTempo) < 0.51;
     editedScoreTempo = 0.0;
     const double projectTempo = yuey::projectTempoFor(abc, hostBpm);
+    const bool pairedSevens = yuey::readScoreShape(abc).pairedSevens;
     score.workingAbc = hostBpm > 0.0 && !edited ? retimeAbcTempo(abc, projectTempo, aceMusic) : abc;
     score.workingTempo = readAbcTempo(score.workingAbc);
     score.syncedToHost = hostBpm > 0.0
-        && std::abs(score.workingTempo - (aceMusic ? projectTempo : (double) juce::roundToInt(projectTempo))) < 0.01;
-    const bool pairedSevens = yuey::readScoreShape(abc).pairedSevens;
+        && std::abs(score.workingTempo - (aceMusic ? projectTempo : (double) juce::roundToInt(projectTempo))) < 0.01
+        && (!pairedSevens || std::abs(score.workingTempo - 2.0 * hostBpm) < 0.01);  // 7/8 can round off the project's
 
     if (auto* midiFiles = completedResponse->getProperty("midi_files").getDynamicObject())
     {
@@ -2993,7 +2995,8 @@ private:
                 self->history.push_back({ before, self->pitchApplied });
                 if (op == "transpose")
                     self->pitchApplied += semitones;
-                self->editor.setText(object->getProperty("abc").toString(), juce::dontSendNotification);
+                self->editor.setText(yuey::withPlayableTempo(object->getProperty("abc").toString()),
+                                     juce::dontSendNotification);
                 self->revalidate();
                 self->updateTransformButtons();
                 self->applyPitch(); // the knob may have moved on while this ran
@@ -3222,8 +3225,9 @@ void Gary4juceAudioProcessorEditor::renderYueyScore(const juce::String& abc, boo
     editedScoreTempo = readAbcTempo(abc);
 }
 
-void Gary4juceAudioProcessorEditor::renderEditedAceMusicScore(const juce::String& abc)
+void Gary4juceAudioProcessorEditor::renderEditedAceMusicScore(const juce::String& edited)
 {
+    const auto abc = yuey::withPlayableTempo(edited);
     if (!aceMusicUI)
         return;
     // Put the user where the progress and the result are going to appear.

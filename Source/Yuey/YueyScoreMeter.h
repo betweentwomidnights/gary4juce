@@ -98,10 +98,26 @@ inline ScoreShape readScoreShape(const juce::String& abc)
     return shape;
 }
 
+// The Q: for paired sevens at a project's tempo. ACE Music only plays them in
+// seven at a whole tempo: at 236, 239 and 240 every take did, at 236.4 and 239.4
+// none did. So a project at 119.7 gets 119.5.
+inline double sevensTempoFor(double projectBpm)
+{
+    return (double) juce::roundToInt(2.0 * projectBpm);
+}
+
 // The Q: that puts a score on a project's grid.
 inline double projectTempoFor(const juce::String& abc, double projectBpm)
 {
-    return readScoreShape(abc).pairedSevens ? 2.0 * projectBpm : projectBpm;
+    return readScoreShape(abc).pairedSevens ? sevensTempoFor(projectBpm) : projectBpm;
+}
+
+// Paired sevens at a whole tempo, and any other score as it is.
+inline juce::String withPlayableTempo(const juce::String& abc)
+{
+    const auto shape = readScoreShape(abc);
+    const double whole = (double) juce::roundToInt(shape.bpm);
+    return shape.pairedSevens && shape.bpm != whole ? retimeAbcTempo(abc, whole, true) : abc;
 }
 
 // The MIDI of paired sevens, back at the project's note values: every note half
