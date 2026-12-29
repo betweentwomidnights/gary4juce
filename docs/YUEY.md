@@ -158,6 +158,10 @@ your DAW, and "score" opens the score window:
   "to inst" to move the melody onto the instrument, "swap lanes", and "no
   chords" to let yuey harmonise the melody itself. hover any of them for what
   it does.
+- meter edits: `4/4` and `6/8` rephrase the score, and the one it's in lights up.
+  each starts from the score as it was before the first one, so trying them all
+  changes it only once. ACE Music has `7/8` too. they need gary4local v0.10.0 or
+  the remote backend.
 - "render this score" sends it back to yuey.
 
 half time on an odd tempo has to round, because ABC tempos are whole numbers.

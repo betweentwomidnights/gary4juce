@@ -53,7 +53,7 @@ gary4juce now gives you **nine AI music models** directly in your DAW:
 - **carey** ([ace-step](https://github.com/ace-step/ACE-Step-1.5)) - stem generation, audio continuation, and remix/cover with lyrics and multilingual support
 - **ACE Music** ([ACE Music](https://acemusic.ai) v1 Flash) - carey's other sub-tab. songs with or without lyrics, remixes, and continuations from a score or from the audio, with the score back as MIDI
 - **terry** ([melodyflow](https://huggingface.co/spaces/facebook/melodyflow)) - audio transformation. Turn your guitar into an orchestra
-- **darius** ([magenta-realtime 3](https://github.com/magenta/magenta-realtime)) - accompaniment for your recording or gary's output: pick the parts (bass, drums, other) and up to four weighted styles, and MRT3 renders them to fit. it's an offline render, not live. the old MRT1 continuations are still in their own sub-tab
+- **darius** ([magenta-realtime](https://github.com/magenta/magenta-realtime) 3 and 2) - MRT3 accompanies your recording or gary's output: pick the parts (bass, drums, other) and up to four weighted styles, and it renders them to fit. MRT2 plays your midi in the styles you describe. both are offline renders, not live. the old MRT1 continuations are still in their own sub-tab
 
 and one thing that isn't a model you prompt: a **stem separator**, built on
 [stems.cpp](https://github.com/betweentwomidnights/stems.cpp), that splits
@@ -67,26 +67,22 @@ Put it on your master, press play, record some audio, and start iterating.
 
 ## latest update
 
-### v5.2.0 - 12/22
+### v5.3.0 - 12/29
 
-**carey has a second model.** the carey tab splits in two. **ACE-Step** is
-everything carey already did. **ACE Music** runs
-[ACE Music](https://acemusic.ai) v1 Flash, and it works like the yuey tab:
+**darius plays your midi.** a new **MRT2** sub-tab runs
+[magenta realtime 2](https://github.com/magenta/magenta-realtime). give it a
+melody, chords or both, from midi files or Live clips, and it plays them in the
+styles you describe. it can also write the notes out from your recording or gary's
+output. draw automation lanes to fade between styles over the render.
 
-- **create** a song in your tempo and key, with lyrics or instrumental.
-- **remix** your recording, gary's output or your own midi in a new style.
-- **continue** from the score, or from up to 240 seconds of the audio itself.
+it runs in [gary4local v0.10.0](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.10.0).
+the remote backend doesn't have it yet. to play it live, get
+[MRT2Keys](https://github.com/betweentwomidnights/mrt.cpp/releases/tag/mrtiplug2-v0.8.0).
 
-renders with a score give it back, so you can edit it, render it again or drag it
-into your DAW as midi. pick a number of bars, or **let ACE Music choose** the
-length. lyrics, audio source and midi files are shared with ACE-Step and yuey, so
-it's easy to try the same idea on all three.
-
-it runs in [gary4local v0.9.0](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.9.0)
-through [acemusic.cpp](https://github.com/betweentwomidnights/acemusic.cpp), or on
-the remote backend when gary4local isn't running. to remix or continue a
-recording locally, press **add audio tools** in gary4local's ACE Music panel
-first.
+**scores can change meter.** the score window rephrases a yuey or ACE Music score
+in **4/4** or **6/8**, and an ACE Music score in **7/8** too. a song in seven gets
+transcribed in 3/4 or 4/4, so press **7/8** to move its bar lines back. ACE Music
+sometimes slips out of seven anyway, so try another seed.
 
 older release notes now live in [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
@@ -100,6 +96,7 @@ older release notes now live in [docs/CHANGELOG.md](docs/CHANGELOG.md).
 - [x] pick yuey LoRAs trained or imported in gary4local (v5.0.9, with gary4local v0.7.8). it works, but we're still not happy with the LoRAs we've trained for this model
 - [x] run darius locally: MRT3 through gary4local and [mrt.cpp](https://github.com/betweentwomidnights/mrt.cpp) (v5.1.0, with gary4local v0.8.0)
 - [x] add ACE Music beside ACE-Step through [acemusic.cpp](https://github.com/betweentwomidnights/acemusic.cpp) (v5.2.0, with gary4local v0.9.0)
+- [x] play midi with magenta realtime 2 in darius (v5.3.0, with gary4local v0.10.0)
 
 ---
 
@@ -240,6 +237,8 @@ darius's **MRT3** sub-tab runs on the remote backend:
 or the local gary4local service on Windows, Linux or macOS:
 
 `http://localhost:8008`
+
+the **MRT2** sub-tab needs gary4local v0.10.0. it isn't on the remote backend yet.
 
 on the only mac we have to test on, a fanless M4 MacBook Air, renders work but
 are slower than the audio they accompany. upstream's
@@ -409,6 +408,18 @@ Learn more: https://huggingface.co/spaces/facebook/Melodyflow
   position.
 - advanced: seed, temperature, top-k, and style, audio and role guidance.
 - runs in gary4local or on the remote backend.
+
+**MRT2** ([magenta realtime 2](https://github.com/magenta/magenta-realtime)):
+
+- plays your notes, from midi files or Live clips, one for the melody and one for
+  the chords. or darius writes them out from the recording or the output, once
+  gary4local's darius has its audio tools.
+- up to four styles, each with an automation lane if you want it to change over
+  the render.
+- **notes** keeps it to yours or lets it join in. **drums** turns its own drums on
+  or off.
+- **count-in** and **pulse** help it hold your tempo.
+- runs in gary4local only.
 
 **MRT1**:
 

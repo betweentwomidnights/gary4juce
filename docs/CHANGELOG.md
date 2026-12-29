@@ -3,6 +3,59 @@
 release history for gary4juce. the README keeps the current release notes near
 the top so it does not turn into a museum hallway.
 
+## v5.3.0 - 12/29
+
+darius plays your midi. a third sub-tab, **MRT2**, runs
+[magenta realtime 2](https://github.com/magenta/magenta-realtime) in
+[gary4local v0.10.0](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.10.0)
+through [mrt.cpp](https://github.com/betweentwomidnights/mrt.cpp). MRT3 listens to
+audio and accompanies it. MRT2 plays the notes you give it, in the styles you
+describe.
+
+the notes come from midi files or Live clips, one for the melody and one for the
+chords. render them together as one performance, or each alone with its own styles
+for two parts you can mix. or pick **recording** or **output**, and darius writes
+the melody and chords out first. that needs **add audio tools** in gary4local's
+darius panel.
+
+each style can have an automation lane, in the same panel SA3's LoRA strengths
+use, so you can fade one style into another or switch on a bar.
+
+**notes** decides whether MRT2 sticks to your notes or joins in with its own, and
+**drums** turns its drums on or off. it plays its own drums, not a pattern of
+yours. **count-in** has it hear a few bars of drums first to get the tempo, which
+aren't in the output. **pulse** strikes held notes again on the beat, for long
+chords that drift off your tempo.
+
+MRT2 only runs in gary4local for now. the remote backend doesn't have it yet. to
+play it live instead,
+[MRT2Keys](https://github.com/betweentwomidnights/mrt.cpp/releases/tag/mrtiplug2-v0.8.0)
+is a VST3 instrument with the same model.
+
+the score window that yuey and ACE Music share can change a score's meter. **4/4**
+and **6/8** work in both, and **7/8** in ACE Music. the button for the meter
+you're in lights up, and the line above says how many bars and what tempo came
+out. each button starts from the score as it was before the first one, so you can
+try them all without wearing it down, and undo goes back. **+ bass line** writes a
+part that helps ACE Music stay in 6/8. the buttons only show up when the server
+has them: gary4local v0.10.0, or the remote backend.
+
+7/8 takes some patience. the transcriber never writes 7/8, so a song in seven
+arrives in 3/4 or 4/4. press **7/8** and the bar lines move to where they belong.
+ACE Music holds it best between about 90 and 120 bpm, and sometimes slips anyway,
+so try another seed. it needs a whole tempo to stay in seven, so 7/8 rounds to the
+nearest half bpm and tells you when that moves it off your project's tempo.
+
+rendering an edited score keeps the edit's tempo now instead of going back to the
+project's.
+
+jerry never sends the pingpong sampler with a stable audio open small finetune
+anymore. on a fresh instance it could pick the finetune and then keep the standard
+model's sampler, which made the finetune sound worse than it should. projects
+saved that way are fixed when you open them.
+
+pair it with gary4local v0.10.0.
+
 ## v5.2.0 - 12/22
 
 carey has a second model. the carey tab splits into two sub-tabs: **ACE-Step** is
