@@ -43,7 +43,36 @@ void dispatch()
 
 struct PopupLayoutTest { static int run(const juce::File&); static void barCounts(Gary4juceAudioProcessorEditor&, const juce::File&);
                          static void emptyBoxes(Gary4juceAudioProcessorEditor&, const juce::File&);
+                         static void scoreTempos(Gary4juceAudioProcessorEditor&);
                          static void jerrySamplers(); };
+// What the project sees of a rendered score. The host here is at the processor's default 120 bpm.
+void PopupLayoutTest::scoreTempos(Gary4juceAudioProcessorEditor& editor)
+{
+    const auto score = [](const char* meter, const char* bpm, const juce::String& body)
+    {
+        return juce::String("X:1\nM:") + meter + "\nL:1/16\nQ:1/4=" + bpm
+            + "\nV: Vocal clef=treble\nV: Ins clef=treble\nK:Am\n" + body;
+    };
+    const auto attach = [&](const juce::String& abc, double edited)
+    {
+        juce::DynamicObject::Ptr response = new juce::DynamicObject();
+        response->setProperty("abc", abc);
+        editor.editedScoreTempo = edited;
+        editor.attachYueyScore(response.get(), "generate", true);
+        return editor.yueyScore.workingTempo;
+    };
+    const auto plain = score("4/4", "100", "V: Vocal\nz16|\nV: Ins\nz16|\n");
+    check(attach(plain, 0.0) == 120.0 && editor.yueyScore.syncedToHost, "a planned score is put at the project's tempo");
+    const auto lilt = score("6/8", "90", "V: Vocal\nz12|\nV: Ins\nz12|\n");
+    check(attach(lilt, 90.0) == 90.0 && !editor.yueyScore.syncedToHost, "an edited score keeps its own");
+    check(attach(plain, 0.0) == 120.0, "and only for that render");
+    const auto sevens = score("4/4", "238", "V: Vocal\nz16|\nV: Ins\nz16|\nV: Vocal\nM:3/4\nz12|\nV: Ins\nM:3/4\nz12|\n");
+    check(attach(sevens, 0.0) == 240.0 && editor.yueyScore.syncedToHost, "7/8 is written at twice the project's tempo");
+    editor.aceMusicUI->applyPlanMetadata(sevens, true);
+    check(editor.aceMusicUI->getMeter() == "7/8", "and the tab calls it 7/8");
+    editor.aceMusicUI->setMeter("4/4");
+    editor.clearYueyScore();
+}
 // Only the standard SAOS model takes pingpong; a finetune must be sent euler or dpmpp.
 void PopupLayoutTest::jerrySamplers()
 {
@@ -236,6 +265,7 @@ int PopupLayoutTest::run(const juce::File& root)
               "no score handles over an empty output");
         barCounts(editor, root);
         emptyBoxes(editor, root);
+        scoreTempos(editor);
         for (const auto tab : { YueyUI::SubTab::Create, YueyUI::SubTab::Remix })
             for (const bool instrumental : { true, false })
             {
@@ -331,7 +361,7 @@ int PopupLayoutTest::run(const juce::File& root)
         check(!session.exists() && editor.sa3Lanes.open && editor.sa3LanePanelShown(),
               "closing deletes temporary stems and restores automation");
         editor.sa3Lanes.open = false;
-        editor.updateSA3LanePanel();
+        editor.updateLanePanel();
         check(editor.getWidth() == 400, "compact returns to normal width after both panels close");
 
         editor.showStorageSettings();

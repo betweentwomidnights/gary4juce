@@ -4,6 +4,7 @@
 #include "YueyUI.h"
 
 #include "../Base/LyricsLanguages.h"
+#include "../../Yuey/YueyScoreMeter.h"
 
 #include <cmath>
 
@@ -1800,6 +1801,7 @@ void YueyUI::setNaturalLengthCeiling(double seconds)
 
 void YueyUI::applyPlanMetadata(const juce::String& abc, bool adoptTempo)
 {
+    const auto shape = yuey::readScoreShape(abc);
     juce::StringArray lines;
     lines.addLines(abc);
     for (const auto& raw : lines)
@@ -1808,11 +1810,12 @@ void YueyUI::applyPlanMetadata(const juce::String& abc, bool adoptTempo)
         if (line.startsWith("Q:"))
         {
             const auto rhs = line.fromFirstOccurrenceOf("=", false, false).trim();
-            if (adoptTempo && rhs.containsOnly("0123456789.")) setBpm(rhs.getDoubleValue());
+            if (adoptTempo && rhs.containsOnly("0123456789."))
+                setBpm(shape.pairedSevens ? shape.musicalBpm() : rhs.getDoubleValue());
         }
         else if (line.startsWith("M:"))
         {
-            setMeter(line.substring(2).trim());
+            setMeter(shape.pairedSevens ? juce::String("7/8") : line.substring(2).trim());
         }
         else if (line.startsWith("K:") && !isKeyNone())
         {

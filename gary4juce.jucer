@@ -33,6 +33,14 @@
               file="Source/Components/Base/CustomTextEditor.h"/>
       </GROUP>
       <GROUP id="{F6C4A86F-6C48-88AF-BC8A-DA05FDE59F7C}" name="Darius">
+        <FILE id="Mr2Ui1" name="DariusMrt2UI.cpp" compile="1" resource="0"
+              file="Source/Components/Darius/DariusMrt2UI.cpp"/>
+        <FILE id="Mr2Ui2" name="DariusMrt2UI.h" compile="0" resource="0"
+              file="Source/Components/Darius/DariusMrt2UI.h"/>
+        <FILE id="DrSty1" name="DariusStyles.cpp" compile="1" resource="0"
+              file="Source/Components/Darius/DariusStyles.cpp"/>
+        <FILE id="DrSty2" name="DariusStyles.h" compile="0" resource="0"
+              file="Source/Components/Darius/DariusStyles.h"/>
         <FILE id="Mr3Ui1" name="DariusMrt3UI.cpp" compile="1" resource="0"
               file="Source/Components/Darius/DariusMrt3UI.cpp"/>
         <FILE id="Mr3Ui2" name="DariusMrt3UI.h" compile="0" resource="0"
@@ -138,6 +146,8 @@
               file="Source/Yuey/YueyMidiImport.cpp"/>
         <FILE id="YmImp0" name="YueyMidiImport.h" compile="0" resource="0"
               file="Source/Yuey/YueyMidiImport.h"/>
+        <FILE id="YuMtr0" name="YueyScoreMeter.h" compile="0" resource="0"
+              file="Source/Yuey/YueyScoreMeter.h"/>
         <FILE id="YuTmp0" name="YueyScoreTempo.h" compile="0" resource="0"
               file="Source/Yuey/YueyScoreTempo.h"/>
       </GROUP>

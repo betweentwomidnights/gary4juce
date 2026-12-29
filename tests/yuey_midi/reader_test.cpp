@@ -11,6 +11,7 @@
 
 #include "../../Source/Yuey/AceMusicPrompts.h"
 #include "../../Source/Yuey/YueyMidiImport.h"
+#include "../../Source/Yuey/YueyScoreMeter.h"
 #include "../../Source/Yuey/YueyScoreTempo.h"
 
 #include <algorithm>
@@ -240,6 +241,80 @@ void acePromptCases()
               << std::size(ace_music_prompts::vocal) << " vocal prompts\n";
 }
 
+// 7/8 for ACE Music is written as 4/4 + 3/4 at twice the tempo, and everything the project sees
+// has to read as 7/8 at its own tempo.
+static void pairedSevensCases()
+{
+    const juce::String header = "X:1\nM:4/4\nL:1/16\nQ:1/4=240\nV: Vocal clef=treble\nV: Ins clef=treble\nK:Am\n";
+    juce::String abc = header + "% verse\n";
+    for (int bar = 0; bar < 4; ++bar)
+        abc << "V: Vocal\n" << (bar > 0 ? "M:4/4\n" : "") << "\"Am\"z16|\nV: Ins\n" << (bar > 0 ? "M:4/4\n" : "")
+            << yuey::sevensBacking("Am", true) << "\nV: Vocal\nM:3/4\nZ|\nV: Ins\nM:3/4\n"
+            << yuey::sevensBacking("Am", false) << "\n";
+    const auto sevens = yuey::readScoreShape(abc);
+    check(sevens.pairedSevens && sevens.bars == 8 && sevens.musicalBars() == 4, "four bars of 7/8 read as four");
+    check(sevens.meter() == "7/8", "and are called 7/8");
+    check(sevens.quarters == 28.0 && sevens.seconds() == 7.0, "and last four times seven eighths at 120 bpm");
+    check(sevens.musicalBpm() == 120.0 && yuey::projectTempoFor(abc, 100.0) == 200.0, "at half the written tempo");
+    check(yuey::projectTempoFor(abc, 118.5) == 237.0 && yuey::projectTempoFor(abc, 119.7) == 239.0
+              && yuey::projectTempoFor(abc, 90.3) == 181.0, "7/8 is always written at a whole tempo");
+    const auto fractional = abc.replace("Q:1/4=240", "Q:1/4=239.4");
+    check(yuey::withPlayableTempo(fractional) == abc.replace("Q:1/4=240", "Q:1/4=239")
+              && yuey::withPlayableTempo(abc) == abc, "an edit that left a decimal is rounded, and only that");
+
+    const auto plain = yuey::readScoreShape(header + "V: Vocal\nz16|z16|\nV: Ins\nz16|z16|\n");
+    check(!plain.pairedSevens && plain.bars == 2 && plain.seconds() == 2.0, "4/4 is measured as before");
+    const auto mixed = yuey::readScoreShape(header + "V: Vocal\nz16|z16|\nM:3/4\nz12|\nV: Ins\nz16|z16|\nM:3/4\nz12|\n");
+    check(!mixed.pairedSevens && mixed.quarters == 11.0, "a short last bar shortens only itself");
+    check(plain.meter() == "4/4" && mixed.meter().isEmpty(), "a score has one meter or none");
+    const auto lilt = header.replace("M:4/4", "M:6/8") + "V: Vocal\nz12|z12|\nV: Ins\nz12|z12|\n";
+    check(yuey::readScoreShape(lilt).meter() == "6/8"
+              && yuey::readScoreShape(lilt.replace("M:6/8", "M:3/4")).meter() == "3/4", "6/8 and 3/4 are told apart");
+    const auto pickup = header.replace("M:4/4", "M:1/4") + "V: Vocal\nz4|\nM:4/4\nz16|z16|\nV: Ins\nz4|\nM:4/4\nz16|z16|\n";
+    check(yuey::readScoreShape(pickup).meter() == "4/4" && yuey::readScoreShape(pickup).quarters == 9.0, "a pickup doesn't hide it");
+    check(yuey::projectTempoFor(header + "V: Vocal\nz16|\nV: Ins\nz16|\n", 100.0) == 100.0, "other scores take the project's tempo");
+    const auto odd = header.replace("240", "119.7") + "V: Vocal\nz16|z16|\nV: Ins\nz16|z16|\n";
+    check(yuey::projectTempoFor(odd, 119.7) == 119.7 && yuey::withPlayableTempo(odd) == odd, "decimals included");
+
+    check(yuey::sevensBacking("Am", true) == "=A,4=A4=A,4=A4|" && yuey::sevensBacking("F#m7", false) == "^F4^f4^f4|"
+              && yuey::sevensBacking("C", true) == "=C4=c4=C4=c4|", "the bass line starts each group low");
+
+    // The server's file: a quarter at 240 for each eighth, and a meter for every half bar.
+    juce::MidiFile file;
+    file.setTicksPerQuarterNote(480);
+    juce::MidiMessageSequence conductor, notes;
+    conductor.addEvent(juce::MidiMessage::tempoMetaEvent(250000), 0);
+    conductor.addEvent(juce::MidiMessage::timeSignatureMetaEvent(4, 4), 0);
+    conductor.addEvent(juce::MidiMessage::timeSignatureMetaEvent(3, 4), 4 * 480);
+    for (int eighth = 0; eighth < 7; ++eighth)
+    {
+        notes.addEvent(juce::MidiMessage::noteOn(1, 60 + eighth, (juce::uint8) 100), eighth * 480);
+        notes.addEvent(juce::MidiMessage::noteOff(1, 60 + eighth), (eighth + 1) * 480);
+    }
+    file.addTrack(conductor);
+    file.addTrack(notes);
+    juce::MemoryBlock bytes;
+    { juce::MemoryOutputStream out(bytes, false); file.writeTo(out); }
+    const auto halved = yuey::midiFromPairedSevens(bytes);
+    juce::MemoryInputStream in(halved, false);
+    juce::MidiFile read;
+    check(read.readFrom(in) && read.getNumTracks() == 2, "the 7/8 midi reads back");
+    if (read.getNumTracks() != 2) return;
+    int meters = 0, numerator = 0, denominator = 0;
+    double secondsPerQuarter = 0.0, lastOn = -1.0;
+    for (const auto* event : *read.getTrack(0))
+    {
+        if (event->message.isTimeSignatureMetaEvent()) { ++meters; event->message.getTimeSignatureInfo(numerator, denominator); }
+        if (event->message.isTempoMetaEvent()) secondsPerQuarter = event->message.getTempoSecondsPerQuarterNote();
+    }
+    int count = 0;
+    for (const auto* event : *read.getTrack(1))
+        if (event->message.isNoteOn()) { ++count; lastOn = event->message.getTimeStamp() / read.getTimeFormat(); }
+    check(meters == 1 && numerator == 7 && denominator == 8, "it's marked 7/8 once");
+    check(std::abs(secondsPerQuarter - 0.5) < 1.0e-6, "at 120 bpm");
+    check(count == 7 && lastOn == 3.0, "with every note an eighth apart");
+}
+
 int main(int argc, char** argv)
 {
     const juce::File downloads = argc > 1 ? juce::File(argv[1]) : juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile("Downloads");
@@ -409,6 +484,7 @@ int main(int argc, char** argv)
     }
 
     acePromptCases();
+    pairedSevensCases();
     temp.deleteRecursively();
     std::cout << checks << " checks, " << failures << " failed\n";
     return failures == 0 ? 0 : 1;

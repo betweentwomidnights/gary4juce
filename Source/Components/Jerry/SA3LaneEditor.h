@@ -15,6 +15,7 @@
 // a point, drag it, double- or right-click to remove it, shift-drag to draw freehand, and ctrl
 // (cmd on macOS) to step off or onto the grid. Below kWideWidth each lane's controls sit above its
 // curve instead of beside it. The editor owns the lanes and decides when the panel shows.
+// MRT2's style lanes use it too, with a Look of their own.
 class SA3LaneEditor final : public juce::Component
 {
 public:
@@ -27,7 +28,17 @@ public:
         std::function<void()> changed;
     };
 
+    struct Look
+    {
+        float maxAmount = gary::kSA3MaxLaneAmount;   // the top of every curve
+        bool blend = true;      // the slider for SA3's shared steps
+        bool prompts = true;    // a prompt and dice for each lane
+        juce::Colour accent { 230, 32, 32 };
+        juce::String empty { "turn on a LoRA to draw its strength over the range" };
+    };
+
     SA3LaneEditor(sa3lanes::State& state, Host host);
+    SA3LaneEditor(sa3lanes::State& state, Host host, Look look);
     ~SA3LaneEditor() override;
 
     static juce::Colour laneColour(int index);
@@ -94,6 +105,7 @@ private:
     static bool stepModifier(const juce::ModifierKeys& mods);
 
     void drawTopBar(juce::Graphics& g);
+    void drawBlend(juce::Graphics& g);
     void drawGrid(juce::Graphics& g, const Rect& canvas, bool labels);
     juce::Path curvePath(const Rect& canvas, const std::vector<gary::SA3LanePoint>& points) const;
     void drawTake(juce::Graphics& g);
@@ -106,6 +118,7 @@ private:
 
     sa3lanes::State& state;
     Host host;
+    Look look;
 
     double seconds = 0.0;
     double bpm = 0.0;

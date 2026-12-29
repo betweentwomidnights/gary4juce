@@ -9,10 +9,10 @@
 #include "../Base/CustomComboBox.h"
 #include "../Base/CustomSlider.h"
 #include "../Base/CustomTextEditor.h"
+#include "DariusStyles.h"
 #include "../../Utils/CustomLookAndFeel.h"
 
 #include <functional>
-#include <vector>
 
 // MRT3 renders an accompaniment for a whole recording in one request to the
 // darius server that gary4local runs. Unlike MRT1 there's no backend to set
@@ -40,7 +40,7 @@ public:
     bool getAudioSourceRecording() const { return audioSourceRecording; }
     juce::String getRole() const;
     int getPrimeBars() const;
-    juce::Array<juce::var> getStyles() const;
+    juce::Array<juce::var> getStyles() const { return styles.getStyles(); }
     // Adds the seed, sampling and guidance to a render request. Unless "use seed"
     // is on, this rolls a new seed and shows it greyed out, so ticking "use seed"
     // repeats that take.
@@ -55,28 +55,15 @@ public:
     std::function<void()> onStateChanged;
 
 private:
-    struct StyleRow
-    {
-        std::unique_ptr<CustomTextEditor> text;
-        std::unique_ptr<CustomSlider> weight;
-        std::unique_ptr<CustomButton> dice;
-        std::unique_ptr<CustomButton> remove;
-        int diceCategory = 0; // instrument, mood, genre in turn
-    };
-
-    void addStyleRow(const juce::String& text, double weight);
-    void rollStyle(CustomTextEditor* editor);
     void setupSoundSlider(CustomSlider& slider, juce::Label& label, const juce::String& name,
                           double min, double max, double step, double fallback, const juce::String& tip);
     void setAdvancedOpen(bool open);
     void resetSound();
     void updateSeedEditor();
-    void removeStyleRow(int index);
     void updateSourceButtons();
     void updateEnablement();
     void stateChanged();
     int layoutContent(int width);
-    static void drawDice(juce::Graphics& g, juce::Rectangle<float> bounds, bool hovered, bool pressed);
     static juce::Label& styleLabel(juce::Label& label, const juce::String& text);
 
     // Title and status stay on top and the generate button stays at the
@@ -94,9 +81,7 @@ private:
     juce::Label primingLabel;
     CustomComboBox primingBox;
     juce::Label tempoLabel;
-    juce::Label stylesLabel;
-    CustomButton addStyleButton;
-    std::vector<StyleRow> styleRows;
+    DariusStyles styles;
 
     // Seed, sampling and guidance for sound design, folded away by default.
     CustomButton advancedButton;
@@ -119,6 +104,4 @@ private:
     bool outputAvailable = false;
     bool generating = false;
     juce::Rectangle<int> titleBounds;
-
-    static constexpr int maxStyles = 4;
 };

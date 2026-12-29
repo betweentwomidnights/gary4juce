@@ -100,6 +100,7 @@ void Gary4juceAudioProcessorEditor::toggleBackend()
 void Gary4juceAudioProcessorEditor::updateBackendToggleButton()
 {
     updateDariusMrt3Status();
+    updateDariusMrt2Status();
     if (isUsingLocalhost)
     {
         backendToggleButton.setButtonText("local");
@@ -519,7 +520,7 @@ Gary4juceAudioProcessorEditor::ServiceType Gary4juceAudioProcessorEditor::getAct
     case ModelTab::Yuey:   return ServiceType::Yuey;
     case ModelTab::Darius:
         // MRT1 runs on a backend of the user's, not in gary4local.
-        return dariusSubTab == DariusSubTab::MRT3 ? ServiceType::Darius : ServiceType::Gary;
+        return dariusSubTab == DariusSubTab::MRT1 ? ServiceType::Gary : ServiceType::Darius;
     case ModelTab::Gary:
     default:
         return ServiceType::Gary;
@@ -570,6 +571,7 @@ void Gary4juceAudioProcessorEditor::resetLocalServiceHealthSnapshot()
     localHealthPollInFlight.store(false);
     audioProcessor.clearLocalServiceHealthSnapshot();
     updateDariusMrt3Status();
+    updateDariusMrt2Status();
 }
 
 void Gary4juceAudioProcessorEditor::restoreLocalServiceHealthSnapshot()
@@ -674,8 +676,13 @@ void Gary4juceAudioProcessorEditor::applyLocalServiceHealthResult(
         updateYueyEnablementSnapshot();
     if (service == ServiceType::Darius)
     {
+        if (!online)
+            dariusMrt2Models = DariusMrt2Models::Unknown; // another darius may answer next time
         updateDariusMrt3Status();
+        updateDariusMrt2Status();
         updateDariusSubTabStates();
+        if (online && currentTab == ModelTab::Darius && dariusSubTab == DariusSubTab::MRT2)
+            checkDariusMrt2Models();
     }
 
     if (pollComplete)

@@ -30,6 +30,8 @@ void writeImage(juce::Component& component, const juce::File& file) {
 struct FullTrackAudioTest { static int run(int argc, char** argv); };
 int FullTrackAudioTest::run(int argc, char** argv) {
     if (argc < 4) { std::cerr << "usage: full_track_test source-330s.wav test-folder installed-gary-data [--skip-stems]\n"; return 2; }
+    // An empty folder would match an unset variable, and run this against the user's own data.
+    if (juce::String(argv[2]).trim().isEmpty()) return 2;
     juce::ScopedJuceInitialiser_GUI gui;
     const juce::File source(argv[1]), root(argv[2]), installedData(argv[3]);
     root.createDirectory();
