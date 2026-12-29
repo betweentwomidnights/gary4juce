@@ -2585,20 +2585,25 @@ public:
         meterLabel.setColour(juce::Label::textColourId, Theme::Colors::TextSecondary);
         addChildComponent(meterLabel);
         addTransform(straightButton, "4/4", "rephrase_4_4",
-                     "turns a 6/8 score into 4/4. keeps the pitches and chord order, and adjusts "
-                     "the tempo so the bars last as long as they did");
+                     "turns the score into 4/4. from 6/8 the tempo changes, so the bars last as "
+                     "long as they did; from 3/4 or 7/8 the tempo stays and the end of each bar "
+                     "is held longer");
         addTransform(rephraseButton, "6/8", "rephrase_6_8",
-                     "rephrase both voices around two dotted-quarter beats per bar. "
-                     "keeps the pitches and chord order, and adjusts the tempo");
+                     "turns the score into 6/8, two dotted-quarter beats per bar. keeps the "
+                     "pitches and chord order, and changes the tempo so the bars last as long "
+                     "as they did");
         addTransform(sevensButton, "7/8", "rephrase_7_8",
-                     "turns 4/4 into 7/8 at the same tempo by halving the last beat of each bar. "
+                     "turns the score into 7/8 at the same tempo by shortening or holding the last "
+                     "beat of each bar. a song that's already in 7/8 often transcribes as 3/4 or "
+                     "4/4: then the notes stay put and only the bar lines move. "
                      "writes a bass line on the instrument lane so " + model + " feels the 7; an "
                      "instrument melody moves to the vocal lane where that one rests. "
                      "works best up to about 120 bpm");
-        addTransform(backingButton, "6/8 bass line", "backing_6_8",
-                     "writes a bass line on the instrument lane that marks both beats of a 6/8 "
-                     "score, for when " + model + " slips back into 4/4. an instrument melody "
-                     "moves to the vocal lane where that one rests");
+        addTransform(backingButton, "+ bass line", "backing_6_8",
+                     "optional. try it if a 6/8 render drifts back into 4/4: it swaps the instrument "
+                     "lane for a simple bass line that marks the two beats of each bar, so " + model
+                     + " holds the 6/8. an instrument melody moves to the vocal lane where that one "
+                     "rests");
 
         const juce::String pitchTip =
             "transpose: drag up or down to move every note, the key and the chords by "
@@ -2638,8 +2643,10 @@ public:
             if (history.empty() || busy) return;
             const auto previous = history.back();
             history.pop_back();
-            editor.setText(previous.first, juce::dontSendNotification);
-            pitchApplied = previous.second;
+            editor.setText(previous.abc, juce::dontSendNotification);
+            pitchApplied = previous.pitch;
+            meterResult = previous.meterResult;
+            meterSource = previous.meterSource;
             pitchKnob.setValue(pitchApplied, juce::dontSendNotification);
             updatePitchLabel();
             revalidate();
@@ -2715,8 +2722,7 @@ public:
                     if (button->isVisible())
                         button->setBounds(meters.removeFromLeft(54).reduced(1, 2));
                 meters.removeFromLeft(8);
-                if (backingButton.isVisible())
-                    backingButton.setBounds(meters.removeFromLeft(110).reduced(1, 2));
+                backingButton.setBounds(meters.removeFromLeft(110).reduced(1, 2));
             }
             std::vector<juce::Component*> rest;
             for (auto* button : { &melodyToInsButton, &swapButton, &dropChordsButton })
@@ -2756,6 +2762,7 @@ private:
     {
         const auto check = checkYueyAbc(editor.getText());
         const auto shape = yuey::readScoreShape(editor.getText());
+        showMeter(check.ok ? shape.meter() : juce::String());
         if (check.ok && shape.pairedSevens)
         {
             const bool fast = shape.musicalBpm() > 122.0;
@@ -2766,8 +2773,23 @@ private:
                       fast ? juce::Colours::orange : Theme::Colors::TextSecondary);
             return;
         }
-        setStatus(check.ok ? check.message : "check: " + check.message,
+        // The meter comes first: a transcription can hear a song in another one.
+        const auto counted = shape.meter().isNotEmpty() && shape.bpm > 0.0
+            ? juce::String(shape.bars) + " bars of " + shape.meter() + " at "
+                  + yuey::abcTempoText(shape.bpm, true) + " bpm"
+            : check.message;
+        setStatus(check.ok ? counted : "check: " + check.message,
                   check.ok ? Theme::Colors::TextSecondary : juce::Colours::orange);
+    }
+
+    // Lights the button of the meter the score is in, and offers the bass line
+    // only where it does something.
+    void showMeter(const juce::String& meter)
+    {
+        straightButton.setToggleState(meter == "4/4", juce::dontSendNotification);
+        rephraseButton.setToggleState(meter == "6/8", juce::dontSendNotification);
+        sevensButton.setToggleState(meter == "7/8", juce::dontSendNotification);
+        backingButton.setVisible(meter == "6/8" && supported.contains("backing_6_8"));
     }
 
     void close()
@@ -2809,7 +2831,8 @@ private:
         pitchLabel.setVisible(pitch);
         any = any || pitch;
         meterLabel.setVisible(straightButton.isVisible() || rephraseButton.isVisible()
-                              || sevensButton.isVisible() || backingButton.isVisible());
+                              || sevensButton.isVisible());
+        showMeter(yuey::readScoreShape(editor.getText()).meter());
         undoButton.setVisible(any);
         undoButton.setEnabled(!busy && !history.empty());
         editsNote.setVisible(!any);
@@ -2921,8 +2944,12 @@ private:
         setStatus("editing...", Theme::Colors::TextSecondary);
 
         const auto before = editor.getText();
+        // One meter after another starts from the score as it was before the
+        // first, so trying them all changes it only once.
+        const bool meter = op.startsWith("rephrase_");
+        const auto source = meter && before == meterResult ? meterSource : before;
         juce::DynamicObject::Ptr body = new juce::DynamicObject();
-        body->setProperty("abc", before);
+        body->setProperty("abc", source);
         body->setProperty("op", op);
         if (op == "transpose")
             body->setProperty("semitones", semitones);
@@ -2930,7 +2957,7 @@ private:
 
         juce::Component::SafePointer<YueyScorePopout> safe(this);
         const auto url = transformUrl;
-        juce::Thread::launch([safe, url, json, before, op, semitones]()
+        juce::Thread::launch([safe, url, json, before, source, meter, op, semitones]()
         {
             juce::String text;
             int statusCode = 0;
@@ -2945,7 +2972,7 @@ private:
             }
             catch (...) {}
 
-            juce::MessageManager::callAsync([safe, text, statusCode, before, op, semitones]()
+            juce::MessageManager::callAsync([safe, text, statusCode, before, source, meter, op, semitones]()
             {
                 auto* self = safe.getComponent();
                 if (self == nullptr)
@@ -2985,18 +3012,24 @@ private:
                     }
                     return;
                 }
-                if (!static_cast<bool>(object->getProperty("changed")))
+                // Going back to the meter it started in brings the old score back.
+                const auto edited = static_cast<bool>(object->getProperty("changed"))
+                    ? yuey::withPlayableTempo(object->getProperty("abc").toString()) : source;
+                if (edited == before)
                 {
                     self->updateTransformButtons();
                     self->setStatus(unchangedMessage(op), Theme::Colors::TextSecondary);
                     return;
                 }
 
-                self->history.push_back({ before, self->pitchApplied });
+                self->history.push_back({ before, self->pitchApplied, self->meterResult, self->meterSource });
                 if (op == "transpose")
                     self->pitchApplied += semitones;
-                self->editor.setText(yuey::withPlayableTempo(object->getProperty("abc").toString()),
-                                     juce::dontSendNotification);
+                self->editor.setText(edited, juce::dontSendNotification);
+                if (meter)
+                    self->meterSource = source;
+                if (meter || (op == "backing_6_8" && before == self->meterResult))
+                    self->meterResult = self->editor.getText();
                 self->revalidate();
                 self->updateTransformButtons();
                 self->applyPitch(); // the knob may have moved on while this ran
@@ -3031,9 +3064,12 @@ private:
     juce::Label pitchLabel;
     std::vector<CustomButton*> transformButtons;
     juce::StringArray supported;
-    // The box and the knob before each quick edit, for undo.
-    std::vector<std::pair<juce::String, int>> history;
     int pitchApplied = 0; // semitones the box has been moved by
+    // What the last meter button made, and the score it made it from.
+    juce::String meterResult, meterSource;
+    // All of that before each quick edit, for undo.
+    struct Edit { juce::String abc; int pitch; juce::String meterResult, meterSource; };
+    std::vector<Edit> history;
     bool busy = false;
     // This window is its own top-level window, out of reach of the editor's
     // tooltip window, so it needs one of its own for any tooltip to show.

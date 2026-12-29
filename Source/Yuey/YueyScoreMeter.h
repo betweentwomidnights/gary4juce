@@ -21,7 +21,10 @@ struct ScoreShape
     double bpm = 0.0;       // quarter notes a minute as written; 0 without a Q:
     int bars = 0;           // as written, so two for each bar of paired sevens
     bool pairedSevens = false;
+    juce::String written;   // the meter the full bars share, or empty
 
+    // As a player would count it: "4/4", "7/8", or empty when the bars differ.
+    juce::String meter() const { return pairedSevens ? juce::String("7/8") : written; }
     double seconds() const { return bpm > 0.0 ? 60.0 * quarters / bpm : 0.0; }
     int musicalBars() const { return pairedSevens ? (bars + 1) / 2 : bars; }
     double musicalBpm() const { return pairedSevens ? bpm / 2.0 : bpm; }
@@ -36,9 +39,9 @@ inline ScoreShape readScoreShape(const juce::String& abc)
             return 0.0;
         return static_cast<double>(parts[0].getIntValue()) / parts[1].getIntValue();
     };
-    struct Voice { double meter = 0.0; std::vector<double> bars; };
+    struct Voice { juce::String meter; juce::StringArray bars; };
     ScoreShape shape;
-    double headerMeter = 0.0;
+    juce::String headerMeter;
     bool inBody = false;
     juce::String name;
     std::map<juce::String, Voice> voices;
@@ -52,8 +55,8 @@ inline ScoreShape readScoreShape(const juce::String& abc)
         if (line.startsWith("M:"))
         {
             // A meter in the body belongs to the voice it is written under.
-            if (inBody) voices[name].meter = fraction(line.substring(2));
-            else headerMeter = fraction(line.substring(2));
+            if (inBody) voices[name].meter = line.substring(2).trim();
+            else headerMeter = line.substring(2).trim();
         }
         else if (line.startsWith("Q:"))
             shape.bpm = 4.0 * fraction(line.substring(2).upToFirstOccurrenceOf("=", false, false))
@@ -74,7 +77,7 @@ inline ScoreShape readScoreShape(const juce::String& abc)
                 if (c == '|')
                 {
                     if (!inBarline)
-                        voice.bars.push_back(voice.meter > 0.0 ? voice.meter : headerMeter);
+                        voice.bars.add(voice.meter.isNotEmpty() ? voice.meter : headerMeter);
                     inBarline = true;
                 }
                 else if (juce::CharacterFunctions::isLetter(c))
@@ -85,15 +88,21 @@ inline ScoreShape readScoreShape(const juce::String& abc)
     for (const auto& [key, voice] : voices)
     {
         double quarters = 0.0;
-        for (const auto bar : voice.bars)
-            quarters += 4.0 * bar;
+        for (const auto& bar : voice.bars)
+            quarters += 4.0 * fraction(bar);
         shape.quarters = juce::jmax(shape.quarters, quarters);
-        if ((int) voice.bars.size() <= shape.bars)
+        if (voice.bars.size() <= shape.bars)
             continue;
-        shape.bars = (int) voice.bars.size();
+        shape.bars = voice.bars.size();
         shape.pairedSevens = shape.bars > 1;
-        for (size_t i = 0; i < voice.bars.size(); ++i)
-            shape.pairedSevens = shape.pairedSevens && voice.bars[i] == (i % 2 == 0 ? 1.0 : 0.75);
+        // The opening bar can be a pickup, in a meter of its own.
+        shape.written = voice.bars[voice.bars.size() - 1];
+        for (int i = 0; i < voice.bars.size(); ++i)
+        {
+            shape.pairedSevens = shape.pairedSevens && voice.bars[i] == (i % 2 == 0 ? "4/4" : "3/4");
+            if (voice.bars[i] != shape.written && (i > 0 || fraction(voice.bars[i]) >= 0.75))
+                shape.written.clear();
+        }
     }
     return shape;
 }

@@ -253,6 +253,7 @@ static void pairedSevensCases()
             << yuey::sevensBacking("Am", false) << "\n";
     const auto sevens = yuey::readScoreShape(abc);
     check(sevens.pairedSevens && sevens.bars == 8 && sevens.musicalBars() == 4, "four bars of 7/8 read as four");
+    check(sevens.meter() == "7/8", "and are called 7/8");
     check(sevens.quarters == 28.0 && sevens.seconds() == 7.0, "and last four times seven eighths at 120 bpm");
     check(sevens.musicalBpm() == 120.0 && yuey::projectTempoFor(abc, 100.0) == 200.0, "at half the written tempo");
     check(yuey::projectTempoFor(abc, 118.5) == 237.0 && yuey::projectTempoFor(abc, 119.7) == 239.0
@@ -265,6 +266,12 @@ static void pairedSevensCases()
     check(!plain.pairedSevens && plain.bars == 2 && plain.seconds() == 2.0, "4/4 is measured as before");
     const auto mixed = yuey::readScoreShape(header + "V: Vocal\nz16|z16|\nM:3/4\nz12|\nV: Ins\nz16|z16|\nM:3/4\nz12|\n");
     check(!mixed.pairedSevens && mixed.quarters == 11.0, "a short last bar shortens only itself");
+    check(plain.meter() == "4/4" && mixed.meter().isEmpty(), "a score has one meter or none");
+    const auto lilt = header.replace("M:4/4", "M:6/8") + "V: Vocal\nz12|z12|\nV: Ins\nz12|z12|\n";
+    check(yuey::readScoreShape(lilt).meter() == "6/8"
+              && yuey::readScoreShape(lilt.replace("M:6/8", "M:3/4")).meter() == "3/4", "6/8 and 3/4 are told apart");
+    const auto pickup = header.replace("M:4/4", "M:1/4") + "V: Vocal\nz4|\nM:4/4\nz16|z16|\nV: Ins\nz4|\nM:4/4\nz16|z16|\n";
+    check(yuey::readScoreShape(pickup).meter() == "4/4" && yuey::readScoreShape(pickup).quarters == 9.0, "a pickup doesn't hide it");
     check(yuey::projectTempoFor(header + "V: Vocal\nz16|\nV: Ins\nz16|\n", 100.0) == 100.0, "other scores take the project's tempo");
     const auto odd = header.replace("240", "119.7") + "V: Vocal\nz16|z16|\nV: Ins\nz16|z16|\n";
     check(yuey::projectTempoFor(odd, 119.7) == 119.7 && yuey::withPlayableTempo(odd) == odd, "decimals included");
