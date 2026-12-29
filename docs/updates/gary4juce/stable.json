@@ -1,14 +1,14 @@
 {
   "channel": "stable",
-  "latest_version": "5.2.0",
-  "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.2.0",
-  "sha256": "287be2dd9dddf8a7e7d994c3e72848113f03a8451d946f5bffaea54cd96987f5",
-  "published_at": "2026-12-23T02:17:09Z",
+  "latest_version": "5.3.0",
+  "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.3.0",
+  "sha256": "07523a9b4f293fa5115cb28a9db6a07a3a3f0393ffe4883bb775afb6f4bf702e",
+  "published_at": "2026-12-29T21:57:01Z",
   "notes": [
-    "New in carey: an ACE Music sub-tab. Create songs, remix, and continue from the score or up to 240 seconds of audio.",
-    "Renders with a score give it back, so you can edit it or drag it into your DAW as MIDI.",
-    "Runs in gary4local v0.9.0 or on the remote backend.",
-    "To remix or continue a recording locally, press add audio tools in gary4local's ACE Music panel.",
-    "Pair with gary4local v0.9.0. Close your DAW before replacing plugin files."
+    "New in darius: an MRT2 sub-tab. Magenta realtime 2 plays your MIDI, or notes darius writes out from your audio, in the styles you describe.",
+    "Fade between styles over the render with automation lanes.",
+    "The score window can change a score to 4/4 or 6/8, and to 7/8 in ACE Music.",
+    "MRT2 needs gary4local v0.10.0; the remote backend doesn't have it yet. Download it under models in the darius row.",
+    "Pair with gary4local v0.10.0. Close your DAW before replacing plugin files."
   ]
 }
