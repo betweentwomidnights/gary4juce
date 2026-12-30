@@ -37,9 +37,15 @@ class StemsDialog : public juce::Component,
 {
     friend struct StemsModelsTest;
     friend struct PopupLayoutTest;
+    friend struct MidiPartsTest;
 
 public:
     // What the dialog needs from the editor: the shared output player, and dragging into the DAW.
+    struct MidiState
+    {
+        bool visible = false, enabled = false;
+        juce::String setupTip;                                      // why a click opens settings, or empty
+    };
     struct Host
     {
         std::function<void(const juce::File&)> togglePlayback;          // play, pause or resume a stem
@@ -49,6 +55,9 @@ public:
         std::function<bool()> isPlaying;                                // the active stem is playing
         std::function<double(const juce::File&)> position;              // each stem keeps its own
         std::function<void(const juce::File&, const juce::String&)> drag; // stem file, stem name
+        std::function<MidiState()> midiState;                           // whether a stem can be transcribed
+        std::function<void(const juce::File&, const juce::String&, const juce::String&, juce::Component*)>
+            midi;                                                       // stem file, model, stem name, its button
         std::function<bool()> isGenerating;
         std::function<void()> releasePlayback;                          // before the session goes
     };

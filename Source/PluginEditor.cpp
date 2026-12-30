@@ -811,6 +811,7 @@ void Gary4juceAudioProcessorEditor::showGarySettingsMenu()
         wideLayout,
         audioStorage,
         stemSeparator,
+        midiTranscription,
         localHost
     };
 
@@ -825,6 +826,8 @@ void Gary4juceAudioProcessorEditor::showGarySettingsMenu()
     menu.addItem(audioStorage,
         usingGaryDataFallback ? "audio storage (recovery)..." : "audio storage...");
     menu.addItem(stemSeparator, "stem separator...");
+    if (getDettatoService().isAvailableForPlatform())
+        menu.addItem(midiTranscription, "midi transcription...");
     menu.addItem(localHost, "gary4local host...");
 
     juce::Component::SafePointer<Gary4juceAudioProcessorEditor> safeThis(this);
@@ -845,6 +848,8 @@ void Gary4juceAudioProcessorEditor::showGarySettingsMenu()
                 safeThis->showStorageSettings();
             else if (result == stemSeparator)
                 safeThis->showStemsSettings();
+            else if (result == midiTranscription)
+                safeThis->showDettatoSettings();
             else if (result == localHost)
                 safeThis->showLocalHostSettings();
         });
@@ -965,6 +970,7 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
     yueyScoreButton("YueyScore", juce::DrawableButton::ImageFitted),
     stemsButton("Stems", juce::DrawableButton::ImageFitted),
     stemsInputButton("StemsInput", juce::DrawableButton::ImageFitted),
+    midiInputButton("MidiInput", juce::DrawableButton::ImageFitted),
     garyHelpButton("gary help", juce::DrawableButton::ImageFitted),
     jerryHelpButton("jerry help", juce::DrawableButton::ImageFitted),
     sa3HelpButton("sa3 help", juce::DrawableButton::ImageFitted),
@@ -2217,7 +2223,7 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
         // a request for the hint.
         if (std::exchange(yueyMidiDragStarted, false))
             return;
-        showStatusMessage("drag midi into your daw to drop every lane", 3000);
+        midiHandleClicked(false);
     };
     installYueyMidiDrag();
     yueyMidiButton.setColour(juce::DrawableButton::backgroundColourId, juce::Colours::transparentBlack);
@@ -2234,11 +2240,12 @@ Gary4juceAudioProcessorEditor::Gary4juceAudioProcessorEditor(Gary4juceAudioProce
     stemsButton.onClick = [this]() { stemsHandleClicked(false); };
     stemsInputButton.setTooltip("separate the recording buffer into stems");
     stemsInputButton.onClick = [this]() { stemsHandleClicked(true); };
-    for (auto* handle : { &stemsButton, &stemsInputButton })
+    midiInputButton.onClick = [this]() { midiHandleClicked(true); };
+    for (auto* handle : { &stemsButton, &stemsInputButton, &midiInputButton })
     {
         handle->setColour(juce::DrawableButton::backgroundColourId, juce::Colours::transparentBlack);
         handle->setColour(juce::DrawableButton::backgroundOnColourId, juce::Colours::orange.withAlpha(0.3f));
-        addChildComponent(*handle);   // shown by updateStemsButtonState once its waveform has audio
+        addChildComponent(*handle);   // shown by its update function once its waveform has audio
     }
     cropButton.setEnabled(false);
     cropButton.setColour(juce::DrawableButton::backgroundColourId, juce::Colours::transparentBlack);
@@ -2637,6 +2644,7 @@ Gary4juceAudioProcessorEditor::~Gary4juceAudioProcessorEditor()
     // modal or native chooser can block host shutdown after its parent is gone.
     dismissPluginUpdatePrompt();
     dismissEditorModalWindows();
+    closeMidiPanel();
     // Its destructor releases stem playback while the editor and service are still intact.
     stemsPanel.reset();
     uploadFileChooser.reset();
@@ -2644,6 +2652,8 @@ Gary4juceAudioProcessorEditor::~Gary4juceAudioProcessorEditor()
     // A download or test still running finishes on its own thread, which holds the service.
     if (stemsService != nullptr)
         stemsService->cancelJob();
+    if (dettatoService != nullptr)
+        dettatoService->cancelJob();
 
     isEditorValid.store(false, std::memory_order_release);
     if (editorAsyncAlive != nullptr)
@@ -2906,11 +2916,12 @@ void Gary4juceAudioProcessorEditor::timerCallback()
         persistEditorState();
     }
 
-    // Whether stems can run changes from the settings panel and with each output; once a second.
+    // Whether stems and midi can run changes from the settings panel and with each output; once a second.
     if (++stemsButtonTimerTicks >= 20)
     {
         stemsButtonTimerTicks = 0;
         updateStemsButtonState();
+        updateMidiButtonState();
         refreshSavedBufferPreview();
     }
 
@@ -9772,10 +9783,20 @@ void Gary4juceAudioProcessorEditor::paint(juce::Graphics& g)
 
         g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
         g.setColour(lit ? juce::Colours::orange : juce::Colours::white.withAlpha(enabled ? 0.85f : 0.3f));
-        g.drawText(text, button.getBounds(), juce::Justification::centred);
+        auto label = button.getBounds();
+        if (button.getProperties()["menu"])
+        {
+            const auto arrow = label.removeFromRight(15).toFloat().withSizeKeepingCentre(7.0f, 4.0f).translated(-2.0f, 0.5f);
+            juce::Path triangle;
+            triangle.addTriangle(arrow.getTopLeft(), arrow.getTopRight(), { arrow.getCentreX(), arrow.getBottom() });
+            g.fillPath(triangle);
+            label.removeFromLeft(3);
+        }
+        g.drawText(text, label, juce::Justification::centred);
     };
 
     drawScoreHandle(yueyMidiButton, "midi");
+    drawScoreHandle(midiInputButton, "midi");
     drawScoreHandle(yueyScoreButton, "score");
     drawScoreHandle(stemsButton, "stems");
     drawScoreHandle(stemsInputButton, "stems");
@@ -9787,6 +9808,9 @@ void Gary4juceAudioProcessorEditor::resized()
     // Restore model controls before laying out either mode. Wide stems hides the controls it
     // covers so keyboard navigation and accessibility cannot reach fields behind the panel.
     restoreStemsCoveredControls();
+
+    // The midi panel hangs under its handle, wherever this puts it.
+    const juce::ScopeGuard placeMidiPanel { [this] { positionMidiPanel(); } };
 
     auto bounds = getLocalBounds();
 
@@ -9816,7 +9840,7 @@ void Gary4juceAudioProcessorEditor::resized()
         if (stemsPanel != nullptr)
         {
             for (auto* child : getChildren())
-                if (child != stemsPanel.get() && child->isVisible()
+                if (child != stemsPanel.get() && child != midiPanel.get() && child->isVisible()
                     && bounds.contains(child->getBounds().getCentre()))
                 {
                     modelControlsCoveredByStems.emplace_back(child);
@@ -10351,8 +10375,9 @@ void Gary4juceAudioProcessorEditor::layoutOutputSection(juce::Rectangle<int> sec
     // Mirrors the crop overlay at the opposite corner. The score belongs to the
     // render, so it sits on the waveform rather than in the yuey tab.
     yueyMidiButton.setBounds(outputWaveformArea.getX() + 5,
-                             outputWaveformArea.getY() + 5, 42, 25);
-    yueyScoreButton.setBounds(outputWaveformArea.getX() + 51,
+                             outputWaveformArea.getY() + 5, 50, 25);
+    midiInputButton.setBounds(waveformArea.getX() + 5, waveformArea.getY() + 5, 50, 25);
+    yueyScoreButton.setBounds(outputWaveformArea.getX() + 59,
                               outputWaveformArea.getY() + 5, 48, 25);
 
     // The stem separator's handles, bottom right of each waveform (the output's below its crop overlay).

@@ -5,61 +5,17 @@
 #include "libstems_v1.h"
 
 #include <cmath>
-#include <map>
 #include <limits>
-
-#if JUCE_WINDOWS
- #ifndef WIN32_LEAN_AND_MEAN
-  #define WIN32_LEAN_AND_MEAN
- #endif
- #ifndef NOMINMAX
-  #define NOMINMAX
- #endif
- #include <windows.h>
-#else
- #include <dlfcn.h>
-#endif
 
 namespace stems
 {
     namespace
     {
-        // The C ABI library at the root of an installed runtime.
-#if JUCE_WINDOWS
-        constexpr auto kLibraryName = "stems.dll";
-#elif JUCE_MAC
-        constexpr auto kLibraryName = "libstems.dylib";
-#else
-        constexpr auto kLibraryName = "libstems.so";
-#endif
-        constexpr auto kInstalledMarker = "installed.json";
-        constexpr auto kPendingRemovalFile = "pending-removal.txt";
-        constexpr int kDownloadChunkBytes = 1 << 20;
-
         juce::String huggingFaceUrl(const juce::String& repo, const juce::String& fileName)
         {
             return "https://huggingface.co/thepatch/" + repo + "/resolve/main/" + fileName;
         }
 
-        // "a b  c" lines of a SHA256SUMS file -> file name -> lowercase hash.
-        std::map<juce::String, juce::String> readSha256Sums(const juce::File& file)
-        {
-            std::map<juce::String, juce::String> sums;
-            juce::StringArray lines;
-            lines.addLines(file.loadFileAsString());
-            for (const auto& line : lines)
-            {
-                const auto trimmed = line.trim();
-                const auto space = trimmed.indexOfChar(' ');
-                if (space <= 0)
-                    continue;
-                const auto hash = trimmed.substring(0, space).toLowerCase();
-                const auto name = trimmed.substring(space).trim().trimCharactersAtStart("*");
-                if (hash.length() == 64 && name.isNotEmpty())
-                    sums[name] = hash;
-            }
-            return sums;
-        }
     }
 
     const RuntimeRelease& pinnedRuntime()
@@ -213,20 +169,9 @@ namespace stems
         return names;
     }
 
-    juce::String formatBytes(juce::int64 bytes)
-    {
-        const double mb = (double) bytes / (1024.0 * 1024.0);
-        if (mb >= 1024.0)
-            return juce::String(mb / 1024.0, 2) + " GB";
-        if (mb >= 100.0)
-            return juce::String(juce::roundToInt(mb)) + " MB";
-        return juce::String(mb, 1) + " MB";
-    }
-
     // ---------------------------------------------------------------------------------------------
-    // The loaded library. Never unloaded: FreeLibrary on ggml while its GPU backend's threads are
-    // alive is a crash waiting to happen, and the DLL is small. Contexts (the model weights in VRAM)
-    // are created per job and destroyed after it, so nothing stays resident between uses.
+    // The loaded library stays loaded (see native_runtime::loadFunction). Contexts (the model weights in
+    // VRAM) are created per job and destroyed after it, so nothing stays resident between uses.
 
     struct StemsService::Engine
     {
@@ -252,44 +197,17 @@ namespace stems
 
     namespace
     {
-#if JUCE_WINDOWS
         const stems_api_v1* loadApi(const juce::File& library, juce::String& error)
         {
-            HMODULE module = LoadLibraryExW(library.getFullPathName().toWideCharPointer(), nullptr,
-                                            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
-            if (module == nullptr)
-            {
-                error = "could not load " + library.getFileName() + " (Windows error "
-                    + juce::String((int) GetLastError()) + ")";
-                return nullptr;
-            }
             using GetApi = const stems_api_v1* (STEMS_CALL*)(uint32_t);
-            const auto getApi = reinterpret_cast<GetApi>(GetProcAddress(module, "stems_get_api"));
+            const auto getApi = reinterpret_cast<GetApi>(native_runtime::loadFunction(library, "stems_get_api", error));
+            if (error.isNotEmpty())
+                return nullptr;
             const stems_api_v1* api = getApi != nullptr ? getApi(STEMS_ABI_VERSION_1) : nullptr;
             if (api == nullptr || api->size < STEMS_API_V1_MIN_SIZE)
                 error = library.getFileName() + " does not provide the stems C ABI v1";
             return error.isEmpty() ? api : nullptr;
         }
-#else
-        // RTLD_LOCAL keeps the runtime's symbols to itself, beside any other ggml in the process.
-        const stems_api_v1* loadApi(const juce::File& library, juce::String& error)
-        {
-            void* module = dlopen(library.getFullPathName().toRawUTF8(), RTLD_NOW | RTLD_LOCAL);
-            if (module == nullptr)
-            {
-                const char* reason = dlerror();
-                error = "could not load " + library.getFileName()
-                    + (reason != nullptr ? ": " + juce::String::fromUTF8(reason) : juce::String());
-                return nullptr;
-            }
-            using GetApi = const stems_api_v1* (STEMS_CALL*)(uint32_t);
-            const auto getApi = reinterpret_cast<GetApi>(dlsym(module, "stems_get_api"));
-            const stems_api_v1* api = getApi != nullptr ? getApi(STEMS_ABI_VERSION_1) : nullptr;
-            if (api == nullptr || api->size < STEMS_API_V1_MIN_SIZE)
-                error = library.getFileName() + " does not provide the stems C ABI v1";
-            return error.isEmpty() ? api : nullptr;
-        }
-#endif
 
         // Three seconds of something with drums, bass, a chord and a voice-like tone in it.
         std::vector<float> makeTestAudio(int sampleRate, int seconds)
@@ -321,7 +239,7 @@ namespace stems
     StemsService::StemsService(juce::File garyDataDirectory)
         : dataDirectory(std::move(garyDataDirectory))
     {
-        deletePendingRemovals();
+        installation().deletePendingRemovals();
         sweepStaleSessions();
     }
 
@@ -339,10 +257,12 @@ namespace stems
         return dataDirectory.getChildFile("stems");
     }
 
-    juce::File StemsService::getRuntimeDirectory() const
+    native_runtime::Installation StemsService::installation() const
     {
-        return getStemsDirectory().getChildFile("runtime").getChildFile(pinnedRuntime().tag);
+        return { getStemsDirectory(), pinnedRuntime(), "stems" };
     }
+
+    juce::File StemsService::getRuntimeDirectory() const { return installation().runtimeDirectory(); }
 
     juce::File StemsService::getModelsDirectory() const
     {
@@ -354,23 +274,9 @@ namespace stems
         return !pinnedRuntime().packages.empty();
     }
 
-    bool StemsService::isRuntimeInstalled() const
-    {
-        if (!isRuntimeAvailableForPlatform())
-            return false;
-        const auto dir = getRuntimeDirectory();
-        return dir.getChildFile(kLibraryName).existsAsFile() && dir.getChildFile(kInstalledMarker).existsAsFile();
-    }
+    bool StemsService::isRuntimeInstalled() const { return installation().isInstalled(); }
 
-    juce::String StemsService::installedOlderRuntimeTag() const
-    {
-        const auto pinned = pinnedRuntime().tag;
-        for (const auto& dir : getStemsDirectory().getChildFile("runtime").findChildFiles(juce::File::findDirectories, false))
-            if (dir.getFileName() != pinned && !dir.getFileName().startsWithChar('.')
-                && dir.getChildFile(kLibraryName).existsAsFile() && dir.getChildFile(kInstalledMarker).existsAsFile())
-                return dir.getFileName();
-        return {};
-    }
+    juce::String StemsService::installedOlderRuntimeTag() const { return installation().olderTag(); }
 
     bool StemsService::isModelInstalled(const juce::String& modelId) const
     {
@@ -381,10 +287,7 @@ namespace stems
         return file.existsAsFile() && file.getSize() == model->file.sizeBytes;
     }
 
-    bool StemsService::hasPendingRemoval() const
-    {
-        return getStemsDirectory().getChildFile(kPendingRemovalFile).existsAsFile();
-    }
+    bool StemsService::hasPendingRemoval() const { return installation().hasPendingRemoval(); }
 
     juce::File StemsService::packageOverrideDirectory() const
     {
@@ -469,192 +372,21 @@ namespace stems
         return true;
     }
 
-    // Fetches url (or copies localSource, when it exists) to destination through a .part file, and
-    // keeps it only if its size and SHA-256 match.
-    bool StemsService::download(const juce::String& url, const PackageFile& expected, const juce::File& localSource,
-                                const juce::File& destination, const juce::String& label,
-                                double progressStart, double progressSpan, juce::String& error)
+    native_runtime::Progress StemsService::jobProgress()
     {
-        if (expected.sha256.length() != 64)
-        {
-            error = "no pinned SHA-256 for " + expected.fileName;
-            return false;
-        }
-
-        const auto part = destination.getSiblingFile(destination.getFileName() + ".part");
-        part.deleteFile();
-        if (!destination.getParentDirectory().createDirectory())
-        {
-            error = "cannot create " + destination.getParentDirectory().getFullPathName();
-            return false;
-        }
-
-        std::unique_ptr<juce::InputStream> in;
-        if (localSource.existsAsFile())
-        {
-            in = localSource.createInputStream();
-        }
-        else
-        {
-            int statusCode = 0;
-            in = juce::URL(url).createInputStream(
-                juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress)
-                    .withConnectionTimeoutMs(20000)
-                    .withNumRedirectsToFollow(10)
-                    .withStatusCode(&statusCode));
-            if (in != nullptr && statusCode != 0 && statusCode != 200)
-            {
-                error = "download failed for " + expected.fileName + " (HTTP " + juce::String(statusCode) + ")";
-                return false;
-            }
-        }
-        if (in == nullptr)
-        {
-            error = "could not reach " + (localSource.existsAsFile() ? localSource.getFullPathName() : url);
-            return false;
-        }
-
-        const juce::int64 total = expected.sizeBytes > 0 ? expected.sizeBytes : in->getTotalLength();
-        juce::int64 done = 0;
-        {
-            juce::FileOutputStream out(part);
-            if (!out.openedOk())
-            {
-                error = "cannot write " + part.getFullPathName();
-                return false;
-            }
-            juce::HeapBlock<char> buffer(kDownloadChunkBytes);
-            while (!in->isExhausted())
-            {
-                if (cancelled())
-                {
-                    out.flush();
-                    error = "cancelled";
-                    break;
-                }
-                const int got = in->read(buffer.get(), kDownloadChunkBytes);
-                if (got <= 0)
-                    break;
-                if (!out.write(buffer.get(), (size_t) got))
-                {
-                    error = "could not write " + part.getFullPathName() + " (disk full?)";
-                    break;
-                }
-                done += got;
-                if (total > 0)
-                    setProgress(progressStart + progressSpan * (double) done / (double) total,
-                                label + "  " + formatBytes(done) + " / " + formatBytes(total));
-            }
-        }
-        if (error.isEmpty() && expected.sizeBytes > 0 && done != expected.sizeBytes)
-            error = expected.fileName + " is " + formatBytes(done) + ", expected " + formatBytes(expected.sizeBytes);
-
-        if (error.isEmpty())
-        {
-            setProgress(progressStart + progressSpan, "checking " + expected.fileName);
-            const auto actual = juce::SHA256(part).toHexString().toLowerCase();
-            if (actual != expected.sha256.toLowerCase())
-                error = expected.fileName + " failed its SHA-256 check";
-        }
-        if (error.isEmpty())
-        {
-            destination.deleteFile();
-            if (!part.moveFileTo(destination))
-                error = "could not move " + part.getFileName() + " into place";
-        }
-        if (error.isNotEmpty())
-            part.deleteFile();
-        return error.isEmpty();
+        return { [this](double progress, const juce::String& status) { setProgress(progress, status); },
+                 [this] { return cancelled(); } };
     }
 
     void StemsService::runRuntimeInstall()
     {
-        const auto& release = pinnedRuntime();
-        const auto stemsDir = getStemsDirectory();
-        const auto runtimeRoot = stemsDir.getChildFile("runtime");
-        const auto staging = runtimeRoot.getChildFile(".staging-" + release.tag);
-        const auto downloads = stemsDir.getChildFile("downloads");
         const auto overrideDir = packageOverrideDirectory();
-
-        std::vector<PackageFile> packages = release.packages;
-        if (overrideDir.isDirectory())
-        {
-            const auto sums = readSha256Sums(overrideDir.getChildFile("SHA256SUMS"));
-            for (auto& package : packages)
-            {
-                const auto found = sums.find(package.fileName);
-                package.sha256 = found != sums.end() ? found->second : juce::String();
-                package.sizeBytes = overrideDir.getChildFile(package.fileName).getSize();
-            }
-        }
-
         juce::String error;
-        staging.deleteRecursively();
-        if (!staging.createDirectory())
-            error = "cannot create " + staging.getFullPathName();
-
-        const double span = 0.9 / (double) juce::jmax<size_t>(1, packages.size());
-        for (size_t i = 0; error.isEmpty() && i < packages.size(); ++i)
-        {
-            const auto& package = packages[i];
-            const auto zip = downloads.getChildFile(package.fileName);
-            const auto local = overrideDir.isDirectory() ? overrideDir.getChildFile(package.fileName) : juce::File();
-            if (!download(release.downloadBaseUrl + package.fileName, package, local, zip,
-                          "downloading", span * (double) i, span, error))
-                break;
-
-            setProgress(span * (double) (i + 1), "unpacking " + package.fileName);
-            juce::ZipFile archive(zip);
-            const auto result = archive.uncompressTo(staging, true);
-            if (result.failed())
-                error = "could not unpack " + package.fileName + ": " + result.getErrorMessage();
-            zip.deleteFile();
-        }
-
-        if (error.isEmpty() && !staging.getChildFile(kLibraryName).existsAsFile())
-            error = juce::String("the runtime package has no ") + kLibraryName;
-
-        if (error.isEmpty())
-        {
-            auto* marker = new juce::DynamicObject();
-            marker->setProperty("tag", release.tag);
-            juce::Array<juce::var> files;
-            for (const auto& package : packages)
-            {
-                auto* entry = new juce::DynamicObject();
-                entry->setProperty("file", package.fileName);
-                entry->setProperty("sha256", package.sha256);
-                files.add(juce::var(entry));
-            }
-            marker->setProperty("packages", files);
-            marker->setProperty("installed_utc", juce::Time::getCurrentTime().toISO8601(true));
-            staging.getChildFile(kInstalledMarker).replaceWithText(juce::JSON::toString(juce::var(marker)));
-
-            setProgress(0.97, "installing");
-            const auto finalDir = getRuntimeDirectory();
-            if (finalDir.exists() && !finalDir.deleteRecursively())
-                error = "an earlier copy of " + release.tag + " is still in use; restart your DAW and install again";
-            else if (!staging.moveFileTo(finalDir))
-                error = "could not move the runtime into " + finalDir.getFullPathName();
-        }
-
-        if (error.isNotEmpty())
-        {
-            staging.deleteRecursively();
+        if (installation().install(overrideDir, 1.0, jobProgress(), error))
+            finishJob(true, "installed stems.cpp " + pinnedRuntime().tag
+                + (overrideDir.isDirectory() ? " from " + overrideDir.getFullPathName() : juce::String()));
+        else
             finishJob(false, error);
-            return;
-        }
-
-        // Older versions go now if they are not loaded, otherwise next session.
-        juce::StringArray stale;
-        for (const auto& dir : runtimeRoot.findChildFiles(juce::File::findDirectories, false))
-            if (dir.getFileName() != release.tag && !dir.deleteRecursively())
-                stale.add(dir.getFullPathName());
-        if (!stale.isEmpty())
-            stemsDir.getChildFile(kPendingRemovalFile).appendText(stale.joinIntoString("\n") + "\n");
-
-        finishJob(true, "installed stems.cpp " + release.tag
-            + (overrideDir.isDirectory() ? " from " + overrideDir.getFullPathName() : juce::String()));
     }
 
     void StemsService::runModelDownload(const juce::String& modelId)
@@ -662,7 +394,8 @@ namespace stems
         const auto* model = findModel(modelId);
         juce::String error;
         const auto destination = getModelsDirectory().getChildFile(model->file.fileName);
-        if (download(model->url, model->file, {}, destination, "downloading", 0.0, 1.0, error))
+        if (native_runtime::download(model->url, model->file, {}, destination, "downloading", 0.0, 1.0,
+                                     jobProgress(), error))
             finishJob(true, model->id + " ready");
         else
             finishJob(false, error);
@@ -746,7 +479,7 @@ namespace stems
 
     bool StemsService::ensureEngine(juce::String& error)
     {
-        const auto library = getRuntimeDirectory().getChildFile(kLibraryName);
+        const auto library = installation().library();
         if (engine != nullptr && engine->library == library)
             return true;
         const auto* api = loadApi(library, error);
@@ -978,19 +711,7 @@ namespace stems
 
     // --- removal ---------------------------------------------------------------------------------
 
-    void StemsService::removeRuntime()
-    {
-        const auto stemsDir = getStemsDirectory();
-        const auto runtimeRoot = stemsDir.getChildFile("runtime");
-        // Drop the marker first, so a half-deleted folder never looks installed.
-        getRuntimeDirectory().getChildFile(kInstalledMarker).deleteFile();
-        juce::StringArray stale;
-        for (const auto& dir : runtimeRoot.findChildFiles(juce::File::findDirectories, false))
-            if (!dir.deleteRecursively())
-                stale.add(dir.getFullPathName());
-        if (!stale.isEmpty())
-            stemsDir.getChildFile(kPendingRemovalFile).appendText(stale.joinIntoString("\n") + "\n");
-    }
+    void StemsService::removeRuntime() { installation().remove(); }
 
     void StemsService::removeModel(const juce::String& modelId)
     {
@@ -1000,28 +721,5 @@ namespace stems
             file.deleteFile();
             file.getSiblingFile(file.getFileName() + ".part").deleteFile();
         }
-    }
-
-    void StemsService::deletePendingRemovals()
-    {
-        const auto listFile = getStemsDirectory().getChildFile(kPendingRemovalFile);
-        if (!listFile.existsAsFile())
-            return;
-        juce::StringArray lines, remaining;
-        lines.addLines(listFile.loadFileAsString());
-        const auto stemsPath = getStemsDirectory().getFullPathName();
-        for (const auto& line : lines)
-        {
-            const juce::File dir(line.trim());
-            // Only ever delete inside our own stems folder.
-            if (line.trim().isEmpty() || !dir.isAChildOf(juce::File(stemsPath)))
-                continue;
-            if (dir.exists() && !dir.deleteRecursively())
-                remaining.add(dir.getFullPathName());
-        }
-        if (remaining.isEmpty())
-            listFile.deleteFile();
-        else
-            listFile.replaceWithText(remaining.joinIntoString("\n") + "\n");
     }
 }

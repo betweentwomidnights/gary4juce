@@ -629,6 +629,8 @@ void Gary4juceAudioProcessorEditor::initializeGaryDataDirectory()
     usingGaryDataFallback = true;
     if (stemsService != nullptr)
         stemsService->setDataDirectory(activeGaryDataDirectory);
+    if (dettatoService != nullptr)
+        dettatoService->setDataDirectory(activeGaryDataDirectory);
     updateStorageButtonState();
     showStatusMessage("no writable storage folder is currently available", 10000);
     DBG("No writable gary4juce data directory. Configured error: " + configuredError);
@@ -693,6 +695,8 @@ void Gary4juceAudioProcessorEditor::activateGaryDataDirectory(const juce::File& 
 
     if (stemsService != nullptr)
         stemsService->setDataDirectory(activeGaryDataDirectory);
+    if (dettatoService != nullptr)
+        dettatoService->setDataDirectory(activeGaryDataDirectory);
 
     updateStorageButtonState();
 }
@@ -1035,6 +1039,7 @@ void Gary4juceAudioProcessorEditor::migrateGaryDataDirectory(const juce::File& d
         showStatusMessage("close stems before changing the audio storage folder", 3500);
         return;
     }
+    closeMidiPanel();
     if (storageMigrationInProgress.exchange(true))
     {
         showStatusMessage("storage migration already in progress", 3000);

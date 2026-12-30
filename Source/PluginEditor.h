@@ -26,7 +26,9 @@
 #include "Components/AudioSelectionDialog.h"
 #include "Utils/Theme.h"
 #include "Utils/CustomLookAndFeel.h"
+#include "Components/Midi/MidiPartsPanel.h"
 #include "Components/Stems/StemsDialog.h"
+#include "Dettato/DettatoRuntime.h"
 #include "Utils/IconFactory.h"
 
 #include <atomic>
@@ -50,6 +52,7 @@ class Gary4juceAudioProcessorEditor : public juce::AudioProcessorEditor,
     friend struct FullTrackAudioTest;
     friend struct StemsModelsTest;
     friend struct PopupLayoutTest;
+    friend struct MidiPartsTest;
     friend struct OutputMetadataTest;
     friend struct PlaybackStateTest;
     friend struct DariusMrt2EditorTest;
@@ -812,7 +815,39 @@ private:
     bool yueyMidiDragStarted = false;
     void installYueyMidiDrag();
     void dragYueyMidi();
+    std::vector<std::pair<juce::String, juce::MemoryBlock>> yueyDragLanes() const;   // label, MIDI file
     void updateYueyScoreOverlayState();
+
+    // MIDI from audio (PluginEditor.Midi.cpp). yueyMidiButton is the output's handle whether or not
+    // a score came with it: with one, and dettato installed, it offers both.
+    enum class MidiSource { Output, Recording, Stem };
+    juce::DrawableButton midiInputButton;
+    std::unique_ptr<MidiPartsPanel> midiPanel;
+    juce::Component::SafePointer<juce::Component> midiPanelHandle;
+    MidiSource midiPanelSource = MidiSource::Output;
+    juce::String midiPanelAudioKey;     // the audio its notes belong to
+    bool midiPanelShowsScore = false;
+    dettato::DettatoService& getDettatoService();
+    void showDettatoSettings();
+    double midiProjectTempo() const;
+    bool outputHasScoreMidi() const;
+    juce::String scoreMidiSource() const;
+    juce::File midiAudioFile(MidiSource source) const;
+    void updateMidiButtonState();
+    void midiHandleClicked(bool fromRecordingBuffer);
+    void showScoreMidi();
+    void transcribeToMidi(MidiSource source, const juce::File& audio, dettato::Listen listen,
+                          const juce::String& stemName, juce::Component* handle);
+    MidiPartsPanel::Host midiPanelHost();
+    void openMidiPanel(std::unique_ptr<MidiPartsPanel> panel, MidiSource source, juce::Component* handle);
+    void positionMidiPanel();
+    void closeMidiPanel();
+    StemsDialog::MidiState stemMidiState();
+    void stemMidiClicked(const juce::File& stem, const juce::String& model, const juce::String& name,
+                         juce::Component* handle);
+    void dragMidiParts(const std::vector<midi_parts::Part>& parts, double seconds, juce::Component* from);
+    bool dragMidiFiles(const std::vector<std::pair<juce::String, juce::MemoryBlock>>& contents,
+                       juce::Component* from);
     juce::DrawableButton yueyScoreButton;
     // The embedded stem separator's handles, bottom right of the output waveform and of the recording
     // buffer (PluginEditor.Stems.cpp).
@@ -1310,6 +1345,8 @@ private:
     std::unique_ptr<juce::PropertiesFile> updatePreferences;
     // The embedded stem separator (Source/Stems). Shared so a job thread can finish after the editor.
     std::shared_ptr<stems::StemsService> stemsService;
+    // Audio to MIDI (Source/Dettato), shared for the same reason.
+    std::shared_ptr<dettato::DettatoService> dettatoService;
     std::atomic<bool> updateCheckInFlight{ false };
     bool hasCheckedForUpdatesThisEditorSession = false;
     bool updatePromptVisible = false;

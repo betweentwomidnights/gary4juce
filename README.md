@@ -57,7 +57,9 @@ gary4juce now gives you **nine AI music models** directly in your DAW:
 
 and one thing that isn't a model you prompt: a **stem separator**, built on
 [stems.cpp](https://github.com/betweentwomidnights/stems.cpp), that splits
-gary's output or your recording buffer into stems on your own machine.
+gary's output or your recording buffer into stems on your own machine. beside it,
+**midi transcription** ([dettato](https://github.com/hidude562/dettato.cpp)) writes
+down the notes of any of that audio, a part for each instrument and the drums.
 
 Put it on your master, press play, record some audio, and start iterating.
 
@@ -506,6 +508,32 @@ before you use them for anything beyond your own sessions.
 
 learn more: https://github.com/betweentwomidnights/stems.cpp
 
+### midi transcription
+
+every waveform with audio has a `midi` handle at its top left: the output, the
+saved recording buffer, and each stem in the stems panel. it's dimmed until you've
+installed dettato from `midi transcription...` in the settings menu (about 87 MB
+with its model). it runs inside the plugin, so no gary4local is needed.
+
+- click it, and a small panel lists the parts dettato heard, with their notes
+  drawn. drag one into your DAW, or `everything` for all of them, a midi file for
+  each part.
+- the notes stay where they were played. the files are written at your project's
+  tempo, so they line up with the audio when both start at the same place.
+- on a stem, dettato knows what it's listening to. a bass stem becomes one bass
+  line with its octaves checked, a drums stem only drums. for bass that's a lot
+  more accurate than transcribing the full mix, so separate it first.
+- an output that yuey or ACE Music rendered from a score keeps its midi. with
+  dettato installed the handle becomes a menu: `sheetsage2` for the melody and
+  chords it was rendered from, or `dettato` for what's in the audio. dragging the
+  handle itself still takes the score's midi.
+- velocities are real for drums. for everything else they say how sure dettato is
+  of a note, because it doesn't hear loudness.
+
+it uses a dedicated GPU if you have one, and the CPU otherwise. the first run on a
+GPU can take 20 seconds or more while the driver gets ready. after that a 40 second
+clip takes about 3. it only runs on windows so far.
+
 ---
 
 ## building from source
@@ -556,6 +584,7 @@ verification.
 - **melodyflow:** Meta AI / Audiocraft team
 - **magenta-realtime:** Google Magenta team
 - **stems.cpp:** tinycrops ([repo](https://github.com/betweentwomidnights/stems.cpp)), the native runtime behind the stem separator
+- **dettato:** kobimusic ([model](https://huggingface.co/kobimusic/dettato-gguf)) and hidude562 ([dettato.cpp](https://github.com/hidude562/dettato.cpp)), the midi transcription
 - **htdemucs:** Meta AI ([demucs](https://github.com/facebookresearch/demucs))
 - **mel-band-roformer:** KimberleyJSN ([model](https://huggingface.co/KimberleyJSN/melbandroformer))
 - **bs-roformer ep_317:** viperx, released through the UVR model repo
@@ -608,6 +637,8 @@ licenses:
 - magenta-realtime: [Apache-2.0 code](https://github.com/magenta/magenta-realtime);
   model-weight terms depend on the selected version
 - stems.cpp: [MIT](https://github.com/betweentwomidnights/stems.cpp/blob/main/LICENSE)
+- dettato: [Apache-2.0](https://huggingface.co/kobimusic/dettato-gguf). some of the
+  music it was trained on was shared for non-commercial use
 - htdemucs: [MIT](https://huggingface.co/thepatch/htdemucs-GGUF) (Meta)
 - mel-band-roformer (Kim): [MIT](https://huggingface.co/thepatch/mel-band-roformer-kim-GGUF)
 - bs-roformer viperx ep_317: no license upstream. it's
