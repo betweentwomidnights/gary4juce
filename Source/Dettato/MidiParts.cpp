@@ -58,7 +58,8 @@ namespace midi_parts
         if (trackOfItsOwn)
         {
             juce::MidiMessageSequence conductor;
-            conductor.addEvent(juce::MidiMessage::textMetaEvent(3, "Conductor"));
+            // REAPER names the track it makes after the first one in the file.
+            conductor.addEvent(juce::MidiMessage::textMetaEvent(3, part.name));
             conductor.addEvent(tempo);
             conductor.addEvent(juce::MidiMessage::endOfTrack(), (double) end);
             file.addTrack(conductor);
