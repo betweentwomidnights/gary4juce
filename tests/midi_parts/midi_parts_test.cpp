@@ -105,13 +105,16 @@ void MidiPartsTest::files()
         if (two.getNumTracks() == 2)
         {
             int tempos[2] = {}, notes[2] = {};
+            juce::String names[2];
             for (int t = 0; t < 2; ++t)
                 for (const auto* e : *two.getTrack(t))
                 {
                     tempos[t] += e->message.isTempoMetaEvent();
                     notes[t] += e->message.isNoteOn();
+                    if (e->message.isTrackNameEvent()) names[t] = e->message.getTextFromTextMetaEvent();
                 }
             check(tempos[0] == 1 && notes[0] == 0 && tempos[1] == 0 && notes[1] == 4, "nothing written twice");
+            check(names[0] == part.name && names[1] == part.name, "both named after the part, as a DAW may use either");
             check(two.getTrack(1)->getEndTime() == track.getEndTime(), "as long as the audio too");
         }
         const auto same = midi_parts::readFile("back", apart);
