@@ -7,6 +7,7 @@
 #include <JuceHeader.h>
 #include "../../Source/PluginEditor.h"
 #include "../../Source/Components/Midi/DettatoSettings.h"
+#include "../../Source/Dettato/MidiTempo.h"
 #include "../../Source/Stems/StemsRuntime.h"
 #include <iostream>
 
@@ -63,6 +64,7 @@ bool writeWav(const juce::File& file, const juce::AudioBuffer<float>& audio, dou
 struct MidiPartsTest
 {
     static void files();
+    static void tempo();
     static void service(const juce::File& root, const juce::File& packages, const juce::File& song);
     static void show(const juce::File& song);
     static void editor(const juce::File& root, const juce::File& song, const juce::File& stemsModels);
@@ -136,6 +138,79 @@ void MidiPartsTest::files()
           && dettato::listenForStem("htdemucs", "vocals") == Listen::OneInstrument
           && dettato::listenForStem("htdemucs", "other") == Listen::Pitched
           && dettato::listenForStem("mel_band_roformer_kim", "instrumental") == Listen::Everything, "what each stem is");
+}
+
+void MidiPartsTest::tempo()
+{
+    using namespace midi_parts;
+    juce::Random random(7);
+    const auto played = [&random](double bpm, int beats, double start, bool withDrums)
+    {
+        const auto at = [&](double beat) { return start + beat * 60.0 / bpm + (random.nextDouble() - 0.5) * 0.016; };
+        Part bass { "electric bass", false, {}, {} }, drums { "drums", true, {}, {} };
+        for (int beat = 0; beat < beats; ++beat)
+        {
+            for (const double half : { 0.0, 0.5 })
+            {
+                if (half == 0.0 || random.nextInt(3) > 0)
+                    bass.notes.push_back({ at(beat + half), at(beat + half + 0.4), 36 + random.nextInt(12), 90 });
+                drums.notes.push_back({ at(beat + half), at(beat + half) + 0.1, 42, 80 });
+            }
+            drums.notes.push_back({ at(beat), at(beat) + 0.1, beat % 2 == 0 ? 36 : 38, 100 });
+        }
+        return withDrums ? std::vector<Part> { bass, drums } : std::vector<Part> { bass };
+    };
+    for (const double bpm : { 84.0, 97.0, 104.5, 120.0, 128.0, 140.0 })
+        for (const int beats : { 16, 64, 480 })
+        {
+            const double heard = tempoOf(played(bpm, beats, 0.37, true));
+            check(std::abs(heard / bpm - 1.0) < (beats == 16 ? 0.006 : 0.0015),
+                  juce::String(beats) + " beats at " + juce::String(bpm) + " bpm: " + juce::String(heard));
+        }
+    // Slower than that, plain eighth notes are as likely the beats of double the tempo. The panel has a 1/2 for it.
+    const double slow = tempoOf(played(72.0, 64, 0.37, true));
+    check(slow == 72.0 || slow == 144.0, "72 bpm, or double: " + juce::String(slow));
+    check(tempoOf(played(120.0, 64, 0.0, false)) == 120.0, "a bass on its own");
+    check(tempoOf({}) == 0.0 && tempoOf({ { "x", false, { { 0.0, 1.0, 60, 90 }, { 1.0, 2.0, 60, 90 } }, {} } }) == 0.0,
+          "two notes have no tempo");
+
+    const auto asked = [](const char* parameters)
+    {
+        return requestedTempo(juce::JSON::parse("{\"parameters\":" + juce::String(parameters) + "}"));
+    };
+    check(asked("{\"bpm\":172}") == 172.0 && asked("{\"host_bpm\":98.5}") == 98.5 && asked("{\"planning\":{\"bpm\":95}}") == 95.0,
+          "a tempo sent as a number");
+    check(asked("{\"abc\":\"X:1\\nM:4/4\\nQ:1/4=91.5\\nK:Am\\n\"}") == 91.5, "in a score");
+    check(asked("{\"prompt\":\"140 bpm drums, slower 87bpm\"}") == 87.0 && asked("{\"prompt\":\"warm pads, 120 bpm, C minor\"}") == 120.0,
+          "and in a prompt, where gary's comes last");
+    check(asked("{\"prompt\":\"808 drums\",\"bpm\":0}") == 0.0 && requestedTempo({}) == 0.0, "none asked for");
+
+    check(chooseTempo(118.4, 120.0, 100.0) == 120.0 && chooseTempo(182.0, 91.0, 100.0) == 91.0
+          && chooseTempo(63.0, 126.0, 100.0) == 126.0, "what was asked for settles rounding and octaves");
+    check(chooseTempo(84.0, 120.0, 100.0) == 84.0, "but not for audio that is at another tempo");
+    check(chooseTempo(97.0, 0.0, 100.0) == 97.0 && chooseTempo(0.0, 120.0, 100.0) == 120.0
+          && chooseTempo(0.0, 0.0, 100.0) == 100.0, "with only one to go by, that one");
+
+    BpmControl control;
+    control.setRange(20.0, 400.0, 0.1);
+    control.setStep(1.0);
+    juce::MouseWheelDetails wheel {};
+    const auto source = juce::Desktop::getInstance().getMainMouseSource();
+    const juce::MouseEvent event(source, {}, {}, 0, 0, 0, 0, 0, &control, &control, {}, {}, {}, 1, false);
+    control.setValue(118.4);
+    wheel.deltaY = 1.0f;
+    control.mouseWheelMove(event, wheel);
+    check(control.getValue() == 119.0, "the wheel goes to the next whole bpm");
+    control.mouseWheelMove(event, wheel);
+    check(control.getValue() == 120.0, "and on to the one after");
+    control.setValue(118.4);
+    wheel.deltaY = -1.0f;
+    control.mouseWheelMove(event, wheel);
+    check(std::abs(control.getValue() - 118.0) < 1e-9, "and down");
+    BpmControl plain;
+    plain.setValue(120.0);
+    plain.mouseWheelMove(event, wheel);
+    check(plain.getValue() == 119.0, "other bpm wheels turn as before");
 }
 
 void MidiPartsTest::service(const juce::File& root, const juce::File& packages, const juce::File& song)
@@ -300,6 +375,44 @@ void MidiPartsTest::editor(const juce::File& root, const juce::File& song, const
         check(e.midiPanel == nullptr, "a second click closes it");
         e.midiHandleClicked(false);
         check(e.midiPanel != nullptr && !e.midiPanel->waiting(), "and a third shows the same notes at once");
+        check(!e.midiPanel->bpmControl.isVisible() && e.midiPanel->tempo() == e.midiProjectTempo(), "in a DAW the project sets the tempo");
+
+        // As the standalone app, where nothing gives a tempo. The song passed in is at 84 bpm.
+        const auto reopen = [&e]
+        {
+            e.closeMidiPanel();
+            e.midiHandleClicked(false);
+            return e.midiPanel != nullptr && !e.midiPanel->waiting();
+        };
+        juce::JUCEApplicationBase::createInstance = []() -> juce::JUCEApplicationBase* { return nullptr; };
+        if (check(reopen() && e.midiPanel->bpmControl.isVisible(), "the standalone app's panel has a bpm"))
+        {
+            auto* panel = e.midiPanel.get();
+            std::cout << "standalone: " << panel->tempo() << " bpm, " << panel->tempoSource.getText() << std::endl;
+            check(panel->tempo() == 84.0 && panel->tempoSource.getText() == "heard in the notes", "heard in the notes");
+            check(panelInside() && panel->hint.getBottom() <= panel->getHeight() && panel->rowsViewport.getBottom() <= panel->bpmControl.getY()
+                  && panel->bpmControl.getBottom() <= panel->hint.getY(), "nothing overlaps");
+            snapshot(e, root.getChildFile("midi-standalone.png"));
+            panel->doubleButton.onClick();
+            check(panel->tempo() == 168.0, "x2");
+            panel->halfButton.onClick();
+            panel->halfButton.onClick();
+            check(panel->tempo() == 42.0, "1/2");
+            double dragged = 0.0;
+            panel->host.drag = [&dragged](const auto&, double, double bpm, juce::Component*) { dragged = bpm; };
+            panel->host.drag(panel->parts, panel->seconds, panel->tempo(), nullptr);
+            check(dragged == 42.0, "which the drag uses");
+            check(reopen() && e.midiPanel->tempo() == 42.0, "remembered while the audio is the same");
+            e.midiTempos.clear();
+
+            e.persistOutputGenerationMetadata(juce::JSON::parse("{\"service\":\"jerry\",\"parameters\":{\"prompt\":\"drums 86bpm\"}}"));
+            check(reopen() && e.midiPanel->tempo() == 86.0 && e.midiPanel->tempoSource.getText().contains("made at"), "what the output was made at");
+            e.persistOutputGenerationMetadata(juce::JSON::parse("{\"service\":\"carey\",\"parameters\":{\"bpm\":120}}"));
+            check(reopen() && e.midiPanel->tempo() == 84.0, "unless it plainly is not");
+            output.withFileExtension(".metadata.json").deleteFile();
+        }
+        juce::JUCEApplicationBase::createInstance = nullptr;
+        reopen();
 
         // Another output takes the panel away.
         output.appendText(" ");
@@ -480,6 +593,7 @@ int main(int argc, char** argv)
     root.createDirectory();
     if (argc > 4 && juce::String(argv[4]) == "show") { MidiPartsTest::show(song); return 0; }
     MidiPartsTest::files();
+    MidiPartsTest::tempo();
     MidiPartsTest::service(root, packages, song);
     MidiPartsTest::editor(root, song, argc > 4 && *argv[4] ? juce::File(argv[4]) : juce::File());
     std::cout << checks << " checks, " << failures << " failures\n";

@@ -15,6 +15,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "../Base/BpmControl.h"
 #include "../Base/CustomButton.h"
 #include "../../Dettato/DettatoRuntime.h"
 
@@ -26,10 +27,18 @@ class MidiPartsPanel : public juce::Component,
     friend struct MidiPartsTest;
 
 public:
+    struct Tempo
+    {
+        double bpm = 120.0;
+        juce::String from;                  // how it is known, shown beside it
+    };
     struct Host
     {
-        std::function<void(const std::vector<midi_parts::Part>&, double, juce::Component*)> drag;   // parts, seconds
-        std::function<double()> tempo;      // the project's, for the hint
+        std::function<void(const std::vector<midi_parts::Part>&, double, double, juce::Component*)> drag;   // parts, seconds, bpm
+        std::function<double()> projectTempo;
+        // Only where there is no project, so the panel has a bpm of its own to change.
+        std::function<Tempo(const std::vector<midi_parts::Part>&)> suggestTempo;
+        std::function<void(double)> tempoChosen;
         std::function<void()> close;
     };
 
@@ -56,6 +65,9 @@ private:
     void setup(const juce::String& title);
     void timerCallback() override;
     void showParts(std::vector<midi_parts::Part> newParts, double newSeconds);
+    bool choosesTempo() const { return host.suggestTempo != nullptr && alignment.isEmpty(); }
+    double tempo() const { return choosesTempo() ? bpmControl.getValue() : host.projectTempo(); }
+    void tempoChanged();
     bool waiting() const { return service != nullptr && parts.empty() && message.isEmpty(); }
 
     std::shared_ptr<dettato::DettatoService> service;   // null for parts that came with the panel
@@ -65,8 +77,9 @@ private:
     double seconds = 0.0;
     juce::String alignment, message;
 
-    juce::Label title, hint;
-    CustomButton closeButton;
+    juce::Label title, hint, tempoSource;
+    CustomButton closeButton, halfButton, doubleButton;
+    BpmControl bpmControl;
     juce::Component rowsContent;
     juce::Viewport rowsViewport;
     std::vector<std::unique_ptr<Row>> rows;

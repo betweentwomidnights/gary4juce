@@ -8,8 +8,8 @@ the top so it does not turn into a museum hallway.
 **midi from any audio.** the output, the recording buffer and every stem have a
 `midi` handle. install dettato from `midi transcription...` in the settings menu,
 click the handle, and drag the parts it heard into your DAW, one by one or all
-together. it runs inside the plugin. see
-[midi transcription](../README.md#midi-transcription).
+together. it runs inside the plugin, and the standalone app works out the bpm for
+you. see [midi transcription](../README.md#midi-transcription).
 
 when yuey or ACE Music rendered the output from a score, the handle offers both:
 `sheetsage2` for the melody and chords it started from, `dettato` for what's in

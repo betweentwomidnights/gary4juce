@@ -520,6 +520,10 @@ with its model). it runs inside the plugin, so no gary4local is needed.
   each part.
 - the notes stay where they were played. the files are written at your project's
   tempo, so they line up with the audio when both start at the same place.
+- the standalone app has no project, so its panel has a bpm of its own: the one
+  the output was made at, or the one it hears in the notes. set your DAW to the
+  same bpm. if it heard half or double the tempo, press `x2` or `1/2`, or
+  double-click the bpm to type one.
 - on a stem, dettato knows what it's listening to. a bass stem becomes one bass
   line with its octaves checked, a drums stem only drums. for bass that's a lot
   more accurate than transcribing the full mix, so separate it first.

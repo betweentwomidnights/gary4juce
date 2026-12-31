@@ -10,11 +10,12 @@
 #include "Components/Midi/MidiPartsPanel.h"
 #include "Components/Stems/StemsDialog.h"
 #include "Dettato/DettatoRuntime.h"
+#include "Dettato/MidiTempo.h"
 #include "Stems/StemsRuntime.h"
 
 namespace
 {
-constexpr double kStandaloneBpm = 120.0;
+constexpr double kNoProjectBpm = 120.0;
 constexpr auto kSetupTip = "click to install dettato and get midi from any audio (also in gary settings > midi transcription...)";
 }
 
@@ -43,8 +44,22 @@ void Gary4juceAudioProcessorEditor::showDettatoSettings()
 
 double Gary4juceAudioProcessorEditor::midiProjectTempo() const
 {
-    const double bpm = juce::JUCEApplicationBase::isStandaloneApp() ? 0.0 : audioProcessor.getCurrentBPM();
-    return bpm > 0.0 ? bpm : kStandaloneBpm;
+    const double bpm = audioProcessor.getCurrentBPM();
+    return bpm > 0.0 ? bpm : kNoProjectBpm;
+}
+
+// The standalone app has no project to follow. An output was mostly asked for at some tempo, and the notes
+// say whether it came out that way. A recording has only its notes.
+MidiPartsPanel::Tempo Gary4juceAudioProcessorEditor::midiTempoWithoutProject(
+    MidiSource source, const std::vector<midi_parts::Part>& parts) const
+{
+    const bool ofOutput = source == MidiSource::Output
+        || (source == MidiSource::Stem && !stemsPanelFromRecordingBuffer);
+    const double heard = midi_parts::tempoOf(parts);
+    const double requested = ofOutput ? midi_parts::requestedTempo(loadOutputGenerationMetadata()) : 0.0;
+    const double bpm = midi_parts::chooseTempo(heard, requested, currentStandaloneBpm);
+    return { bpm, requested > 0.0 && bpm == requested ? "what this output was made at"
+                : heard > 0.0 ? "heard in the notes" : "too few notes to tell" };
 }
 
 bool Gary4juceAudioProcessorEditor::outputHasScoreMidi() const
@@ -148,15 +163,25 @@ void Gary4juceAudioProcessorEditor::midiHandleClicked(bool fromRecordingBuffer)
     transcribeToMidi(source, midiAudioFile(source), dettato::Listen::Everything, {}, &handle);
 }
 
-MidiPartsPanel::Host Gary4juceAudioProcessorEditor::midiPanelHost()
+MidiPartsPanel::Host Gary4juceAudioProcessorEditor::midiPanelHost(MidiSource source, const juce::String& key)
 {
     juce::Component::SafePointer<Gary4juceAudioProcessorEditor> safeThis(this);
     MidiPartsPanel::Host host;
-    host.drag = [this](const std::vector<midi_parts::Part>& parts, double seconds, juce::Component* from)
+    host.drag = [this](const std::vector<midi_parts::Part>& parts, double seconds, double bpm, juce::Component* from)
     {
-        dragMidiParts(parts, seconds, from);
+        dragMidiParts(parts, seconds, bpm, from);
     };
-    host.tempo = [this] { return midiProjectTempo(); };
+    host.projectTempo = [this] { return midiProjectTempo(); };
+    if (juce::JUCEApplicationBase::isStandaloneApp())
+    {
+        host.suggestTempo = [this, source, key](const std::vector<midi_parts::Part>& parts)
+        {
+            const auto chosen = midiTempos.find(key);
+            return chosen != midiTempos.end() ? MidiPartsPanel::Tempo { chosen->second, {} }
+                                              : midiTempoWithoutProject(source, parts);
+        };
+        host.tempoChosen = [this, key](double bpm) { midiTempos[key] = bpm; };
+    }
     host.close = [safeThis]
     {
         if (safeThis != nullptr)
@@ -175,7 +200,8 @@ void Gary4juceAudioProcessorEditor::showScoreMidi()
     const double seconds = currentAudioSampleRate > 0.0
         ? (double) outputAudioBuffer.getNumSamples() / currentAudioSampleRate : 0.0;
     openMidiPanel(std::make_unique<MidiPartsPanel>(scoreMidiSource() + " midi", std::move(parts), seconds,
-                      "the melody and chords of the score this was rendered from, on its grid.", midiPanelHost()),
+                      "the melody and chords of the score this was rendered from, on its grid.",
+                      midiPanelHost(MidiSource::Output, {})),
                   MidiSource::Output, &yueyMidiButton);
     midiPanelShowsScore = true;
 }
@@ -202,7 +228,8 @@ void Gary4juceAudioProcessorEditor::transcribeToMidi(MidiSource source, const ju
     }
     const auto title = source == MidiSource::Recording ? juce::String("recording")
                      : source == MidiSource::Output ? juce::String("output") : stemName;
-    openMidiPanel(std::make_unique<MidiPartsPanel>(title + " midi", dettatoService, key, midiPanelHost()),
+    openMidiPanel(std::make_unique<MidiPartsPanel>(title + " midi", dettatoService, key,
+                                                   midiPanelHost(source, key)),
                   source, handle);
 }
 
@@ -269,14 +296,14 @@ void Gary4juceAudioProcessorEditor::stemMidiClicked(const juce::File& stem, cons
 // --- drag midi into the DAW ----------------------------------------------------------------------
 
 void Gary4juceAudioProcessorEditor::dragMidiParts(const std::vector<midi_parts::Part>& parts, double seconds,
-                                                  juce::Component* from)
+                                                  double bpm, juce::Component* from)
 {
     const bool score = midiPanelShowsScore;
     std::vector<std::pair<juce::String, juce::MemoryBlock>> files;
     for (const auto& part : parts)
         files.emplace_back(score ? (yueyScore.aceMusic ? "acemusic_" : "yuey_") + part.name
                                  : "gary4juce_" + part.name.replaceCharacter(' ', '_'),
-                           part.file.isEmpty() ? midi_parts::writeFile(part, midiProjectTempo(), seconds, parts.size() > 1)
+                           part.file.isEmpty() ? midi_parts::writeFile(part, bpm, seconds, parts.size() > 1)
                                                : part.file);
     dragMidiFiles(files, from);
 }

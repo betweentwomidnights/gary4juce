@@ -153,6 +153,8 @@
               file="Source/Dettato/libdettato_v1.h"/>
         <FILE id="MdPrt1" name="MidiParts.cpp" compile="1" resource="0" file="Source/Dettato/MidiParts.cpp"/>
         <FILE id="MdPrt0" name="MidiParts.h" compile="0" resource="0" file="Source/Dettato/MidiParts.h"/>
+        <FILE id="MdTmp1" name="MidiTempo.cpp" compile="1" resource="0" file="Source/Dettato/MidiTempo.cpp"/>
+        <FILE id="MdTmp0" name="MidiTempo.h" compile="0" resource="0" file="Source/Dettato/MidiTempo.h"/>
       </GROUP>
       <GROUP id="{9C4D2B7E-1A3F-4C5D-8E6F-7A8B9C0D1E2F}" name="Stems">
         <FILE id="StRun1" name="StemsRuntime.cpp" compile="1" resource="0"

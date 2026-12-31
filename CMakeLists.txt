@@ -92,6 +92,7 @@ target_sources(gary4juce PRIVATE
     Source/PluginEditor.Midi.cpp
     Source/Dettato/DettatoRuntime.cpp
     Source/Dettato/MidiParts.cpp
+    Source/Dettato/MidiTempo.cpp
     Source/Stems/StemsRuntime.cpp
     Source/Utils/NativeRuntime.cpp
     Source/Yuey/YueyMidiScore.cpp

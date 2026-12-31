@@ -14,6 +14,7 @@ namespace
     constexpr int kRowHeight = 44;
     constexpr int kRowGap = 4;
     constexpr int kHintHeight = 28;
+    constexpr int kTempoHeight = 24;
     constexpr int kStatusHeight = 48;
     constexpr int kVisibleRows = 6;
     // The GPU driver compiles dettato's shaders the first time, before any progress.
@@ -69,7 +70,7 @@ public:
         for (auto i : indices)
             chosen.push_back(owner.parts[i]);
         juce::Component::SafePointer<Row> safeThis(this);
-        owner.host.drag(chosen, owner.seconds, this);
+        owner.host.drag(chosen, owner.seconds, owner.tempo(), this);
         if (safeThis == nullptr)
             return;
         dragging = false;
@@ -167,7 +168,21 @@ void MidiPartsPanel::setup(const juce::String& panelTitle)
     progressBar.setColour(juce::ProgressBar::backgroundColourId, juce::Colour(0xff2a2a2a));
     progressBar.setTextToDisplay({});
     addChildComponent(progressBar);
-    for (auto* label : { &status, &hint })
+    bpmControl.setRange(20.0, 400.0, 0.1);
+    bpmControl.setStep(1.0);
+    bpmControl.setTooltip("the tempo the midi is written at. drag up/down or use the wheel; double-click to type");
+    bpmControl.onValueChange = [this](double) { tempoChanged(); };
+    addChildComponent(bpmControl);
+    halfButton.setButtonText("1/2");
+    halfButton.setTooltip("half the bpm");
+    halfButton.onClick = [this] { bpmControl.setValue(bpmControl.getValue() / 2.0); };
+    doubleButton.setButtonText("x2");
+    doubleButton.setTooltip("double the bpm");
+    doubleButton.onClick = [this] { bpmControl.setValue(bpmControl.getValue() * 2.0); };
+    addChildComponent(halfButton);
+    addChildComponent(doubleButton);
+
+    for (auto* label : { &status, &hint, &tempoSource })
     {
         label->setFont(label == &status ? Theme::Fonts::Body : Theme::Fonts::Small);
         label->setColour(juce::Label::textColourId, Theme::Colors::TextSecondary);
@@ -197,9 +212,22 @@ void MidiPartsPanel::showParts(std::vector<midi_parts::Part> newParts, double ne
     if (parts.empty() && message.isEmpty())
         message = "no notes heard in this audio";
 
-    const auto tempo = juce::String(host.tempo(), 1).trimCharactersAtEnd("0").trimCharactersAtEnd(".");
+    const bool ownTempo = choosesTempo() && !parts.empty();
+    if (ownTempo)
+    {
+        const auto suggested = host.suggestTempo(parts);
+        bpmControl.setValue(suggested.bpm, false);
+        tempoSource.setText(suggested.from, juce::dontSendNotification);
+    }
+    for (auto* component : { (juce::Component*) &bpmControl, (juce::Component*) &halfButton,
+                             (juce::Component*) &doubleButton, (juce::Component*) &tempoSource })
+        component->setVisible(ownTempo);
+
+    // One digit after the point, and none of a whole number.
+    const auto projectBpm = juce::String(host.projectTempo(), 1).upToLastOccurrenceOf(".0", false, false);
     hint.setText(alignment.isNotEmpty() ? alignment
-                     : "timed as played. at " + tempo + " bpm it lines up with the audio when both start together.",
+                     : ownTempo ? juce::String("set your project to this bpm and it lines up with the audio when both start together.")
+                     : "timed as played. at " + projectBpm + " bpm it lines up with the audio when both start together.",
                  juce::dontSendNotification);
     status.setText(message, juce::dontSendNotification);
     progressBar.setVisible(false);
@@ -209,6 +237,13 @@ void MidiPartsPanel::showParts(std::vector<midi_parts::Part> newParts, double ne
     resized();
     if (onHeightChanged)
         onHeightChanged();
+}
+
+void MidiPartsPanel::tempoChanged()
+{
+    tempoSource.setText({}, juce::dontSendNotification);
+    if (host.tempoChosen)
+        host.tempoChosen(bpmControl.getValue());
 }
 
 void MidiPartsPanel::timerCallback()
@@ -242,7 +277,8 @@ void MidiPartsPanel::timerCallback()
 int MidiPartsPanel::preferredHeight() const
 {
     const int body = rows.empty() ? kStatusHeight
-        : juce::jmin((int) rows.size(), kVisibleRows) * (kRowHeight + kRowGap) - kRowGap + 4 + kHintHeight;
+        : juce::jmin((int) rows.size(), kVisibleRows) * (kRowHeight + kRowGap) - kRowGap + 4 + kHintHeight
+              + (choosesTempo() ? kTempoHeight + 4 : 0);
     return 2 * kMargin + kHeaderHeight + 6 + body;
 }
 
@@ -268,6 +304,18 @@ void MidiPartsPanel::resized()
     }
     hint.setBounds(area.removeFromBottom(kHintHeight));
     area.removeFromBottom(4);
+    if (choosesTempo())
+    {
+        auto row = area.removeFromBottom(kTempoHeight);
+        area.removeFromBottom(4);
+        bpmControl.setBounds(row.removeFromLeft(78));
+        row.removeFromLeft(4);
+        halfButton.setBounds(row.removeFromLeft(36));
+        row.removeFromLeft(4);
+        doubleButton.setBounds(row.removeFromLeft(36));
+        row.removeFromLeft(4);
+        tempoSource.setBounds(row);
+    }
     rowsViewport.setBounds(area);
     const int height = (int) rows.size() * (kRowHeight + kRowGap) - kRowGap;
     const int width = area.getWidth() - (height > area.getHeight() ? rowsViewport.getScrollBarThickness() + 2 : 0);

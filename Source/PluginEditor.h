@@ -830,6 +830,8 @@ private:
     dettato::DettatoService& getDettatoService();
     void showDettatoSettings();
     double midiProjectTempo() const;
+    MidiPartsPanel::Tempo midiTempoWithoutProject(MidiSource source, const std::vector<midi_parts::Part>& parts) const;
+    std::map<juce::String, double> midiTempos;   // the bpm the user set in the panel, by transcription
     bool outputHasScoreMidi() const;
     juce::String scoreMidiSource() const;
     juce::File midiAudioFile(MidiSource source) const;
@@ -838,14 +840,14 @@ private:
     void showScoreMidi();
     void transcribeToMidi(MidiSource source, const juce::File& audio, dettato::Listen listen,
                           const juce::String& stemName, juce::Component* handle);
-    MidiPartsPanel::Host midiPanelHost();
+    MidiPartsPanel::Host midiPanelHost(MidiSource source, const juce::String& key);
     void openMidiPanel(std::unique_ptr<MidiPartsPanel> panel, MidiSource source, juce::Component* handle);
     void positionMidiPanel();
     void closeMidiPanel();
     StemsDialog::MidiState stemMidiState();
     void stemMidiClicked(const juce::File& stem, const juce::String& model, const juce::String& name,
                          juce::Component* handle);
-    void dragMidiParts(const std::vector<midi_parts::Part>& parts, double seconds, juce::Component* from);
+    void dragMidiParts(const std::vector<midi_parts::Part>& parts, double seconds, double bpm, juce::Component* from);
     bool dragMidiFiles(const std::vector<std::pair<juce::String, juce::MemoryBlock>>& contents,
                        juce::Component* from);
     juce::DrawableButton yueyScoreButton;
