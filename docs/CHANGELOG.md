@@ -3,17 +3,33 @@
 release history for gary4juce. the README keeps the current release notes near
 the top so it does not turn into a museum hallway.
 
-## unreleased
+## v5.4.0 - 12/30
 
-**midi from any audio.** the output, the recording buffer and every stem have a
-`midi` handle. install dettato from `midi transcription...` in the settings menu,
-click the handle, and drag the parts it heard into your DAW, one by one or all
-together. it runs inside the plugin, and the standalone app works out the bpm for
-you. see [midi transcription](../README.md#midi-transcription).
+midi from any audio. the output, the recording buffer and every stem have a `midi`
+handle now. click it and
+[dettato](https://github.com/betweentwomidnights/dettato.cpp) writes down what it
+hears, a part for each instrument and the drums. drag the parts into your DAW one
+by one, or `everything` for a track each. they're written at your project's tempo,
+so they line up with the audio.
+
+install it from `midi transcription...` in the settings menu, 77 to 90 MB with its
+model. it runs inside the plugin on Windows, macOS and Linux, with no gary4local
+and no remote backend. it uses a GPU if you have one and the CPU if you don't.
+
+for bass, separate the stems first. dettato knows a bass stem is one bass line, so
+it checks the octaves, and that's a lot more accurate than the full mix. a drums
+stem gets only drums.
 
 when yuey or ACE Music rendered the output from a score, the handle offers both:
 `sheetsage2` for the melody and chords it started from, `dettato` for what's in
-the audio.
+the audio. dragging the handle itself still takes the score's midi.
+
+the standalone app has no project to take a tempo from, so the panel works out the
+bpm: the one the output was made at, or the one it hears in the notes. set your DAW
+to the same. if it heard half or double, press `x2` or `1/2`, or type your own. see
+[midi transcription](../README.md#midi-transcription).
+
+no gary4local update this time. v0.10.0 is still the one to pair with.
 
 ## v5.3.0 - 12/29
 
