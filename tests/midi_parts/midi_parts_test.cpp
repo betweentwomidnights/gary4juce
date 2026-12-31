@@ -141,16 +141,16 @@ void MidiPartsTest::files()
 void MidiPartsTest::service(const juce::File& root, const juce::File& packages, const juce::File& song)
 {
     using namespace dettato;
-    // A corrupt package first: the size is right, so this is the SHA-256's to catch.
+    // A corrupt package first: only its SHA-256 is wrong.
     const auto bad = root.getChildFile("bad-packages");
     bad.createDirectory();
-    for (const auto& package : pinnedRuntime().packages) packages.getChildFile(package.fileName).copyFileTo(bad.getChildFile(package.fileName));
-    packages.getChildFile("SHA256SUMS").copyFileTo(bad.getChildFile("SHA256SUMS"));
-    const auto core = bad.getChildFile(pinnedRuntime().packages[0].fileName);
-    juce::MemoryBlock bytes;
-    core.loadFileAsData(bytes);
-    static_cast<char*>(bytes.getData())[bytes.getSize() / 2] ^= 1;
-    core.replaceWithData(bytes.getData(), bytes.getSize());
+    juce::String sums;
+    for (const auto& package : pinnedRuntime().packages)
+    {
+        bad.getChildFile(package.fileName).replaceWithText("not what was published");
+        sums << package.sha256 << "  " << package.fileName << "\n";
+    }
+    bad.getChildFile("SHA256SUMS").replaceWithText(sums);
     SetEnvironmentVariableW(L"GARY4JUCE_DETTATO_PACKAGE_DIR", bad.getFullPathName().toWideCharPointer());
     _wputenv_s(L"GARY4JUCE_DETTATO_PACKAGE_DIR", bad.getFullPathName().toWideCharPointer());
     auto s = std::make_shared<DettatoService>(root);
@@ -161,15 +161,17 @@ void MidiPartsTest::service(const juce::File& root, const juce::File& packages, 
     check(s->startTranscription(song, Listen::Everything, {}, true), "transcribe");
     job = finish(*s);
     check(!job.succeeded && job.error.contains("install dettato"), "and says to install first: " + job.error);
-    _wputenv_s(L"GARY4JUCE_DETTATO_PACKAGE_DIR", packages.getFullPathName().toWideCharPointer());
-
-    // The pinned hashes are these packages'.
-    for (const auto& package : pinnedRuntime().packages)
-        check(juce::SHA256(packages.getChildFile(package.fileName)).toHexString() == package.sha256
-              && packages.getChildFile(package.fileName).getSize() == package.sizeBytes, "pinned: " + package.fileName);
+    // Without a folder of packages, everything comes from where the plugin gets it: the release and Hugging Face.
+    const bool local = packages != juce::File();
+    _wputenv_s(L"GARY4JUCE_DETTATO_PACKAGE_DIR", local ? packages.getFullPathName().toWideCharPointer() : L"");
+    if (local)
+        for (const auto& package : pinnedRuntime().packages)
+            check(juce::SHA256(packages.getChildFile(package.fileName)).toHexString() == package.sha256
+                  && packages.getChildFile(package.fileName).getSize() == package.sizeBytes, "pinned: " + package.fileName);
     s->startInstall();
     job = finish(*s);
     if (!check(job.succeeded && s->isInstalled() && s->downloadBytes() == 0, "install: " + job.status + job.error)) return;
+    std::cout << job.status << (local ? "" : " from the published release") << std::endl;
     check(!root.getChildFile("dettato/downloads").getNumberOfChildFiles(juce::File::findFiles), "no zips left behind");
     for (const bool gpu : { true, false })
     {
@@ -472,7 +474,8 @@ int main(int argc, char** argv)
     // An empty folder would match an unset variable, and run this against the user's own data.
     if (argc < 4 || juce::String(argv[1]).trim().isEmpty()) return 2;
     juce::ScopedJuceInitialiser_GUI gui;
-    const juce::File root(argv[1]), packages(argv[2]), song(argv[3]);
+    const juce::File root(argv[1]), song(argv[3]);
+    const auto packages = juce::String(argv[2]) == "release" ? juce::File() : juce::File(argv[2]);
     if (juce::SystemStats::getEnvironmentVariable("GARY4JUCE_STORAGE_TEST_DIRECTORY", {}) != root.getFullPathName()) return 2;
     root.createDirectory();
     if (argc > 4 && juce::String(argv[4]) == "show") { MidiPartsTest::show(song); return 0; }

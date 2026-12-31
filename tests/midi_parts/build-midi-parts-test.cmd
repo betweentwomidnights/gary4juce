@@ -2,8 +2,9 @@
 rem Builds and runs midi_parts_test.cpp against the plugin's Debug shared-code library. Build the
 rem library first: MSBuild Builds\VisualStudio2022\gary4juce_SharedCode.vcxproj /p:Configuration=Debug /p:Platform=x64
 rem Usage: build-midi-parts-test.cmd test-folder dettato-packages song.wav [stems-models-folder]
-rem dettato-packages holds the release zips, their SHA256SUMS and dettato-f16.gguf. With a stems-models-folder that has
-rem htdemucs, it also downloads the pinned stems.cpp runtime from GitHub and transcribes the song's stems.
+rem dettato-packages holds the release zips, their SHA256SUMS and dettato-f16.gguf, or is "release" to download what the
+rem plugin downloads. With a stems-models-folder that has htdemucs, it also downloads the pinned stems.cpp runtime from
+rem GitHub and transcribes the song's stems.
 rem With "show" for the stems-models-folder it opens the editor in a window instead, to click through by hand.
 setlocal enabledelayedexpansion
 call "%ProgramFiles%\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
@@ -14,7 +15,8 @@ set "OUT=%TEMP%\gary-midi-parts-test"
 if not exist "%OUT%" mkdir "%OUT%"
 rem The editor checks only run against an isolated storage folder, never the user's session.
 set "GARY4JUCE_STORAGE_TEST_DIRECTORY=%~1"
-set "GARY4JUCE_DETTATO_PACKAGE_DIR=%~2"
+set "GARY4JUCE_DETTATO_PACKAGE_DIR="
+if /i not "%~2"=="release" set "GARY4JUCE_DETTATO_PACKAGE_DIR=%~2"
 
 set "DEFS=/D_DEBUG /DDEBUG /DWIN32 /D_WINDOWS /D_CRT_SECURE_NO_WARNINGS"
 set "DEFS=%DEFS% /DJUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1 /DJUCE_STRICT_REFCOUNTEDPOINTER=1"

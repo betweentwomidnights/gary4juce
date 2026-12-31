@@ -70,9 +70,8 @@ namespace dettato
     {
         // Our fork, https://github.com/betweentwomidnights/dettato.cpp, packaged as stems.cpp is.
         // A new release means a new tag, file names, hashes and sizes here together.
-        // TODO before a gary4juce release: v0.1.0 is not published yet. These are the hashes of a
-        // local build, and the macOS and Linux packages are still to come; without a package the
-        // feature stays hidden there.
+        // Hashes and sizes from the published release's SHA256SUMS files. Without a package for a
+        // platform the feature stays hidden there.
         static const native_runtime::RuntimeRelease release = []
         {
             native_runtime::RuntimeRelease r;
@@ -81,9 +80,30 @@ namespace dettato
 #if JUCE_WINDOWS
             r.packages = {
                 { "dettato-v0.1.0-windows-x64-core.zip",
-                  "cd8bcf6d4aef910a0c6406fc76bf6bbc4c5db08ebb0c58c0d877718d68079d41", 4860132 },
+                  "d1c6f0223f39a5299a309c40cbe2e46683d850d55585b16f53228f5f98d40d58", 4860709 },
                 { "dettato-v0.1.0-windows-x64-vulkan.zip",
-                  "520ae0f11ec7f9d31313e61a7619368b09b05547ef1ccff2d660444ee316e606", 12421270 },
+                  "598b4901454c1401c8978b20144db0f0a46374f2ec0d2e259ea9148f1ff7bbf9", 12421185 },
+            };
+#elif JUCE_MAC
+            // One universal zip, signed and notarized: Metal on Apple Silicon, the CPU on Intel.
+            r.packages = {
+                { "dettato-v0.1.0-macos-universal.zip",
+                  "2deb3cbc0965af7e48cc16aaa1f46980500f0b13a6e35a18497bb8c7559a17e6", 7407731 },
+            };
+#elif JUCE_LINUX && defined(__aarch64__)
+            // Ubuntu 24.04 builds, like stems.cpp's.
+            r.packages = {
+                { "dettato-v0.1.0-linux-arm64-core.zip",
+                  "2b651d2d274e0e7d3552ac2f8c1e27b059d6fc025d09a57287f94e04886d5004", 5747227 },
+                { "dettato-v0.1.0-linux-arm64-vulkan.zip",
+                  "7810bdae411ec7a70cf432f669daac03d5f9b83ae489ba740b6b96a4b359d8c9", 10012351 },
+            };
+#elif JUCE_LINUX && defined(__x86_64__)
+            r.packages = {
+                { "dettato-v0.1.0-linux-x64-core.zip",
+                  "955961f3c32b5cf9e91a3a5bdbe9fc3344f2e6450915d65d887821a4416bdcd7", 10221381 },
+                { "dettato-v0.1.0-linux-x64-vulkan.zip",
+                  "c68ed7d0b5185872031a221c8fa05f6fb53db33836754bce00f3383ed5ef3ca5", 10056344 },
             };
 #endif
             return r;

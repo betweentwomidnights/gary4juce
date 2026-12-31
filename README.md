@@ -512,7 +512,7 @@ learn more: https://github.com/betweentwomidnights/stems.cpp
 
 every waveform with audio has a `midi` handle at its top left: the output, the
 saved recording buffer, and each stem in the stems panel. it's dimmed until you've
-installed dettato from `midi transcription...` in the settings menu (about 87 MB
+installed dettato from `midi transcription...` in the settings menu (77 to 90 MB
 with its model). it runs inside the plugin, so no gary4local is needed.
 
 - click it, and a small panel lists the parts dettato heard, with their notes
@@ -530,9 +530,11 @@ with its model). it runs inside the plugin, so no gary4local is needed.
 - velocities are real for drums. for everything else they say how sure dettato is
   of a note, because it doesn't hear loudness.
 
-it uses a dedicated GPU if you have one, and the CPU otherwise. the first run on a
-GPU can take 20 seconds or more while the driver gets ready. after that a 40 second
-clip takes about 3. it only runs on windows so far.
+it uses a dedicated GPU if you have one, Metal on Apple Silicon, and the CPU
+otherwise. the first run on a GPU can take 20 seconds or more while the driver gets
+ready. after that a 40 second clip takes about 3 on an RTX 5070 laptop.
+
+learn more: https://github.com/betweentwomidnights/dettato.cpp
 
 ---
 

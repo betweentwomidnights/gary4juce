@@ -44,6 +44,9 @@ not need gary4local or Python. The CPU works without a GPU. Vulkan acceleration
 needs the system Vulkan loader (`libvulkan1` on Ubuntu) and a working GPU driver;
 without a supported device the runtime falls back to the CPU.
 
+Midi transcription downloads the pinned dettato.cpp v0.1.0 packages and their
+model the same way, from **gary settings > midi transcription**.
+
 These runtime packages require GLIBC 2.38 and GLIBCXX 3.4.32 or newer, available
 on Ubuntu 24.04. Real desktop/DAW behavior and GPU separation still need hardware
 validation. Generation backends are provided by gary4local or the remote service
