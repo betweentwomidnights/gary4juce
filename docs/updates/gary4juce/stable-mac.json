@@ -1,14 +1,14 @@
 {
   "channel": "stable-mac",
-  "latest_version": "5.3.0-mac",
-  "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.3.0-mac",
+  "latest_version": "5.4.0-mac",
+  "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.4.0-mac",
   "sha256": null,
-  "published_at": "2026-12-29T22:34:53Z",
+  "published_at": "2026-12-31T06:57:15Z",
   "notes": [
-    "New in darius: an MRT2 sub-tab. Magenta realtime 2 plays your MIDI, or notes darius writes out from your audio, in the styles you describe.",
-    "Fade between styles over the render with automation lanes.",
-    "The score window can change a score to 4/4 or 6/8, and to 7/8 in ACE Music.",
-    "MRT2 needs gary4local v0.10.0; the remote backend doesn't have it yet. Download it under models in the darius row.",
-    "Close your DAW and the standalone app before replacing files with a downloaded update."
+    "Midi from any audio: click the midi handle on the output, the recording buffer or a stem, and drag the parts dettato hears into your DAW.",
+    "Install it from midi transcription in the settings menu, about 80 MB. It runs inside the plugin, without gary4local, on macOS 13.3 or later.",
+    "The standalone app works out the bpm of the midi.",
+    "For bass, separate the stems first.",
+    "Pair with gary4local v0.10.0, the same as before. Close your DAW and the standalone app before replacing files with a downloaded update."
   ]
 }
