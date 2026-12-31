@@ -136,6 +136,11 @@ public:
         stopButton.setVisible(hasAudio);
         setTooltip(hasAudio ? "click to seek, drag into your daw to keep " + name : juce::String());
 
+        midiButton.setButtonStyle(CustomButton::ButtonStyle::Standard);
+        midiButton.onClick = [this] { owner.host.midi(file, owner.currentModelId(), name, &midiButton); };
+        addChildComponent(midiButton);
+        updateMidi();
+
         // A drums stem, with DrumSep installed, can be split into its kit in place.
         if (const auto* splitter = hasAudio ? owner.splitterFor(name) : nullptr)
         {
@@ -161,6 +166,17 @@ public:
         if (playing || owner.separating)
             repaint();
         splitButton.setEnabled(!owner.separating && !owner.host.isGenerating());
+        if (++ticks % 30 == 0)
+            updateMidi();   // installing dettato looks at the disk: once a second
+        midiButton.setEnabled(midi.enabled && !owner.separating);
+    }
+
+    void updateMidi()
+    {
+        midi = hasAudio && owner.host.midi ? owner.host.midiState() : MidiState();
+        midiButton.setVisible(midi.visible);
+        midiButton.setTooltip(midi.setupTip.isNotEmpty() ? midi.setupTip : "get the notes of " + name + " as midi");
+        midiButton.setAlpha(midi.setupTip.isNotEmpty() ? 0.5f : 1.0f);
     }
 
     void resized() override
@@ -170,6 +186,8 @@ public:
         top.removeFromRight(4);
         playButton.setBounds(top.removeFromRight(36).reduced(2, 1));
         top.removeFromRight(8);
+        if (midiButton.isVisible())
+            midiButton.setBounds(top.removeFromRight(52).reduced(2, 1));
         splitButton.setBounds(top.removeFromRight(80).reduced(2, 1));
         waveArea = getLocalBounds().withTrimmedTop(kNameHeight + 4);
         const int width = juce::jmax(0, waveArea.getWidth() - 2);
@@ -282,6 +300,9 @@ private:
     juce::Rectangle<int> waveArea;
     CustomButton playButton, stopButton;
     CustomButton splitButton { "split kit" };
+    CustomButton midiButton { "midi" };
+    MidiState midi;
+    int ticks = 0;
     bool showingPause = false;
     juce::Point<int> downPosition;
     bool dragStarted = false, dragging = false;

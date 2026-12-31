@@ -105,6 +105,8 @@ void Gary4juceAudioProcessorEditor::restoreStemsCoveredControls()
 
 void Gary4juceAudioProcessorEditor::closeStemsPanel()
 {
+    if (midiPanel != nullptr && midiPanelSource == MidiSource::Stem)
+        closeMidiPanel();   // before the stem it reads is deleted
     stemsPanel.reset();
     updateLanePanel();
     repaint();
@@ -148,6 +150,9 @@ void Gary4juceAudioProcessorEditor::showStemsDialog(bool fromRecordingBuffer)
     };
     host.position = [this](const juce::File& stem) { return stemPosition(stem); };
     host.drag = [this](const juce::File& stem, const juce::String& name) { startStemDrag(stem, name); };
+    host.midiState = [this] { return stemMidiState(); };
+    host.midi = [this](const juce::File& stem, const juce::String& model, const juce::String& name,
+                       juce::Component* handle) { stemMidiClicked(stem, model, name, handle); };
     host.isGenerating = [this] { return isGenerating; };
     host.releasePlayback = [this] { releaseStemPlayback(); };
 

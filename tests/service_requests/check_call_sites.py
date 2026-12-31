@@ -22,7 +22,7 @@ ALLOWED = {
     "PluginEditor.Storage.cpp": (3, "local files"),
     "Utils/EmbeddedAudioMetadata.h": (2, "local files"),
     "PluginEditor.Updates.cpp": (1, "the GitHub update manifest"),
-    "Stems/StemsRuntime.cpp": (2, "a local file and Hugging Face model downloads"),
+    "Utils/NativeRuntime.cpp": (2, "a local file, and GitHub runtime and Hugging Face model downloads"),
 }
 
 CREATE = re.compile(r"\.createInputStream\s*\(")

@@ -68,6 +68,8 @@ target_sources(gary4juce PRIVATE
     Source/Components/Yuey/YueyUI.cpp
     Source/Components/Yuey/YueyMidiSlot.cpp
     Source/Components/Foundation/FoundationUI.cpp
+    Source/Components/Midi/DettatoSettings.cpp
+    Source/Components/Midi/MidiPartsPanel.cpp
     Source/Components/Stems/StemsDialog.cpp
     Source/Components/Stems/StemsSettings.cpp
     Source/Components/Jerry/BeatPrompts.cpp
@@ -87,7 +89,12 @@ target_sources(gary4juce PRIVATE
     Source/PluginEditor.Storage.cpp
     Source/PluginEditor.Foundation.cpp
     Source/PluginEditor.Stems.cpp
+    Source/PluginEditor.Midi.cpp
+    Source/Dettato/DettatoRuntime.cpp
+    Source/Dettato/MidiParts.cpp
+    Source/Dettato/MidiTempo.cpp
     Source/Stems/StemsRuntime.cpp
+    Source/Utils/NativeRuntime.cpp
     Source/Yuey/YueyMidiScore.cpp
     Source/Yuey/YueyMidiImport.cpp
     Source/Utils/CustomLookAndFeel.cpp
@@ -108,7 +115,7 @@ if(BUILD_TESTING)
     juce_add_console_app(gary_stems_runtime_test PRODUCT_NAME "gary stems runtime test" NEEDS_CURL TRUE)
     juce_generate_juce_header(gary_stems_runtime_test)
     target_sources(gary_stems_runtime_test PRIVATE tests/linux/stems_runtime_test.cpp
-        Source/Stems/StemsRuntime.cpp)
+        Source/Stems/StemsRuntime.cpp Source/Utils/NativeRuntime.cpp)
     target_compile_features(gary_stems_runtime_test PRIVATE cxx_std_17)
     target_compile_definitions(gary_stems_runtime_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=1)
     target_link_libraries(gary_stems_runtime_test PRIVATE juce::juce_audio_formats

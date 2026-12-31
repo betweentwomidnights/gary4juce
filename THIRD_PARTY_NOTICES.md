@@ -59,6 +59,19 @@ The MIT license text is included as `stems.cpp-MIT.txt` in binary release
 packages. The stems.cpp runtime and model weights download separately and are
 not bundled in these archives.
 
+## dettato.cpp ABI header
+
+`Source/Dettato/libdettato_v1.h` is vendored from betweentwomidnights' fork of
+dettato.cpp under Apache License 2.0. The fork added this header. The rest of
+dettato.cpp is by hidude562 and contributors.
+
+- Upstream source: https://github.com/hidude562/dettato.cpp
+- License: https://github.com/hidude562/dettato.cpp/blob/main/LICENSE
+
+This is the same Apache 2.0 text included as `YuE-Apache-2.0.txt` in binary
+release packages. The dettato.cpp runtime and the dettato model download
+separately and are not bundled in these archives.
+
 The gary4local companion applications and installers, AI models and weights,
 and backend or hosted services used with gary4juce are separate works and are
 not licensed by this repository's AGPLv3 grant. Consult each separate project

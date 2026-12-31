@@ -2170,7 +2170,7 @@ void Gary4juceAudioProcessorEditor::installYueyMidiDrag()
     yueyMidiButton.setMouseCursor(juce::MouseCursor::DraggingHandCursor);
 }
 
-void Gary4juceAudioProcessorEditor::dragYueyMidi()
+std::vector<std::pair<juce::String, juce::MemoryBlock>> Gary4juceAudioProcessorEditor::yueyDragLanes() const
 {
     // The lanes that are separate parts. transcription.mid and melody.mid are
     // merges of these, so dragging them too would only duplicate notes; they
@@ -2178,82 +2178,41 @@ void Gary4juceAudioProcessorEditor::dragYueyMidi()
     static const char* const parts[] = { "melody_vocal.mid", "melody_instrumental.mid", "chords.mid" };
     static const char* const merged[] = { "transcription.mid", "melody.mid" };
 
-    std::vector<const YueyMidiLane*> lanes;
-    const auto find = [this](const char* name) -> const YueyMidiLane*
+    std::vector<std::pair<juce::String, juce::MemoryBlock>> lanes;
+    const auto add = [this, &lanes](const char* name)
     {
         for (const auto& lane : yueyScore.midi)
             if (lane.name == name && lane.bytes.getSize() > 0)
-                return &lane;
-        return nullptr;
+                return lanes.emplace_back(yueyLaneLabel(lane.name), lane.bytes), true;
+        return false;
     };
     for (const auto* name : parts)
-        if (const auto* lane = find(name))
-            lanes.push_back(lane);
+        add(name);
     if (lanes.empty())
         for (const auto* name : merged)
-            if (const auto* lane = find(name))
-            {
-                lanes.push_back(lane);
+            if (add(name))
                 break;
-            }
+    return lanes;
+}
+
+void Gary4juceAudioProcessorEditor::dragYueyMidi()
+{
+    if (!outputHasScoreMidi())
+        return;     // dettato's midi is dragged from its panel
+    auto lanes = yueyDragLanes();
     if (lanes.empty())
     {
         showStatusMessage("this render has no midi to drag", 2500);
         return;
     }
-
-    auto directory = getGaryDraggedMidiDirectory();
-    if (!directory.createDirectory().wasOk())
-    {
-        showStatusMessage("midi drag failed - could not create folder", 3000);
-        return;
-    }
-
-    // A fresh name per drag: the DAW may keep the files, and a lane name on its
-    // own would collide with every previous render.
-    const auto stamp = juce::String(juce::Time::getCurrentTime().toMilliseconds());
-    juce::StringArray files;
-    for (const auto* lane : lanes)
-    {
-        const auto file = directory.getChildFile(
-            (yueyScore.aceMusic ? "acemusic_" : "yuey_") + yueyLaneLabel(lane->name) + "_" + stamp + ".mid");
-        if (!writeDataToFileSafely(file, lane->bytes.getData(), lane->bytes.getSize())
-            || !file.existsAsFile() || file.getSize() <= 0)
-        {
-            for (const auto& written : files)
-                juce::File(written).deleteFile();
-            showStatusMessage("midi drag failed - could not write the file", 3000);
-            return;
-        }
-        files.add(file.getFullPathName());
-    }
+    for (auto& lane : lanes)
+        lane.first = (yueyScore.aceMusic ? "acemusic_" : "yuey_") + lane.first;
 
     // The button sees a click when the press that began this drag is
     // released; that click is not a request for the hint.
     yueyMidiDragStarted = true;
-
-    juce::Component::SafePointer<Gary4juceAudioProcessorEditor> safeThis = this;
-    const int count = files.size();
-    const bool started = juce::DragAndDropContainer::performExternalDragDropOfFiles(
-        files, true, &yueyMidiButton,
-        [safeThis, count]()
-        {
-            juce::MessageManager::callAsync([safeThis, count]()
-            {
-                if (auto* editor = safeThis.getComponent())
-                    editor->showStatusMessage(
-                        count == 1 ? juce::String("midi dragged!")
-                                   : juce::String(count) + " midi lanes dragged!", 2500);
-            });
-        });
-
-    if (!started)
-    {
+    if (!dragMidiFiles(lanes, &yueyMidiButton))
         yueyMidiDragStarted = false;
-        for (const auto& written : files)
-            juce::File(written).deleteFile();
-        showStatusMessage("midi drag failed - try again", 2500);
-    }
 }
 
 void Gary4juceAudioProcessorEditor::updateYueyScoreOverlayState()
@@ -2261,17 +2220,13 @@ void Gary4juceAudioProcessorEditor::updateYueyScoreOverlayState()
     // The score is the point; the lanes are a bonus. A render can carry an abc
     // with no lane worth dragging, so the two handles appear independently.
     const bool haveScore = hasOutputAudio && hasYueyScore();
-    const bool haveLanes = haveScore && !yueyScore.midi.empty();
     if (haveScore)
-    {
-        const auto model = yueyScore.modelName();
-        yueyMidiButton.setTooltip("drag the midi " + model + " rendered into your daw");
-        yueyScoreButton.setTooltip("read and edit the abc score " + model + " rendered, then render it again");
-    }
+        yueyScoreButton.setTooltip("read and edit the abc score " + yueyScore.modelName()
+                                   + " rendered, then render it again");
 
-    if (yueyMidiButton.isVisible() != haveLanes || yueyScoreButton.isVisible() != haveScore)
+    updateMidiButtonState();
+    if (yueyScoreButton.isVisible() != haveScore)
     {
-        yueyMidiButton.setVisible(haveLanes);
         yueyScoreButton.setVisible(haveScore);
         repaint();
     }

@@ -23,6 +23,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "../Utils/NativeRuntime.h"
 
 #include <atomic>
 #include <memory>
@@ -31,20 +32,11 @@
 
 namespace stems
 {
-    struct PackageFile
-    {
-        juce::String fileName;
-        juce::String sha256;
-        juce::int64 sizeBytes = 0;
-    };
+    using native_runtime::PackageFile;
+    using native_runtime::formatBytes;
 
     // The stems.cpp release this build of gary4juce uses.
-    struct RuntimeRelease
-    {
-        juce::String tag;                  // "v0.1.0"
-        juce::String downloadBaseUrl;      // ".../releases/download/v0.1.0/"
-        std::vector<PackageFile> packages; // unzipped in order into one folder
-    };
+    using native_runtime::RuntimeRelease;
 
     // What a model is for. The settings list and the popup's model menu are sectioned by it.
     enum class ModelGroup { Stems, Vocals, Cleanup, Drums };
@@ -69,8 +61,6 @@ namespace stems
     juce::String groupName(ModelGroup group);
     // The stems a model writes, in its order ("drums", "bass", ...), before it has run.
     juce::StringArray stemNamesFor(const juce::String& modelId);
-
-    juce::String formatBytes(juce::int64 bytes);
 
     class StemsService : public std::enable_shared_from_this<StemsService>
     {
@@ -142,16 +132,14 @@ namespace stems
         void setProgress(double progress, const juce::String& status);
         bool cancelled() const { return cancelRequested.load(); }
 
-        bool download(const juce::String& url, const PackageFile& expected, const juce::File& localSource,
-                      const juce::File& destination, const juce::String& label,
-                      double progressStart, double progressSpan, juce::String& error);
+        native_runtime::Installation installation() const;
+        native_runtime::Progress jobProgress();
         void runRuntimeInstall();
         void runModelDownload(const juce::String& modelId);
         void runTest(const juce::String& modelId, bool useGpu);
         void runSeparation(const juce::String& modelId, bool useGpu, const juce::File& source,
                            const juce::File& outputDirectory);
         bool ensureEngine(juce::String& error);
-        void deletePendingRemovals();
         void sweepStaleSessions();
 
         // GARY4JUCE_STEMS_PACKAGE_DIR: a folder holding the release zips and their SHA256SUMS, used

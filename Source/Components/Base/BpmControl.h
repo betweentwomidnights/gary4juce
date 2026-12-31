@@ -45,6 +45,9 @@ public:
         setValue(value, false);
     }
 
+    // The wheel and dragging go to whole multiples of this, where typing can be as fine as the interval.
+    void setStep(double newStep) { step = newStep; }
+
     void setValue(double newValue, bool sendChange = true)
     {
         const double snapped = juce::jlimit(minimum, maximum,
@@ -101,7 +104,7 @@ public:
     {
         const float currentY = event.getEventRelativeTo(this).position.y;
         const double steps = std::round((dragStartY - currentY) / 2.0f);
-        setValue(dragStartValue + steps * interval);
+        setValue(stepped(dragStartValue, steps));
     }
 
     void mouseWheelMove(const juce::MouseEvent&,
@@ -109,12 +112,21 @@ public:
     {
         const int direction = wheel.deltaY > 0.0f ? 1 : (wheel.deltaY < 0.0f ? -1 : 0);
         if (direction != 0)
-            setValue(value + direction * interval);
+            setValue(stepped(value, direction));
     }
 
     std::function<void(double)> onValueChange;
 
 private:
+    double stepped(double from, double count) const
+    {
+        if (step <= interval)
+            return from + count * interval;
+        if (count > 0.0)
+            return (std::floor(from / step + 1.0e-6) + count) * step;
+        return count < 0.0 ? (std::ceil(from / step - 1.0e-6) + count) * step : from;
+    }
+
     void labelTextChanged(juce::Label* changedLabel) override
     {
         if (changedLabel != &valueLabel)
@@ -141,6 +153,7 @@ private:
     double minimum = 40.0;
     double maximum = 300.0;
     double interval = 1.0;
+    double step = 0.0;
     double value = 120.0;
     float dragStartY = 0.0f;
     double dragStartValue = 120.0;

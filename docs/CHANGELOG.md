@@ -3,6 +3,18 @@
 release history for gary4juce. the README keeps the current release notes near
 the top so it does not turn into a museum hallway.
 
+## unreleased
+
+**midi from any audio.** the output, the recording buffer and every stem have a
+`midi` handle. install dettato from `midi transcription...` in the settings menu,
+click the handle, and drag the parts it heard into your DAW, one by one or all
+together. it runs inside the plugin, and the standalone app works out the bpm for
+you. see [midi transcription](../README.md#midi-transcription).
+
+when yuey or ACE Music rendered the output from a score, the handle offers both:
+`sheetsage2` for the melody and chords it started from, `dettato` for what's in
+the audio.
+
 ## v5.3.0 - 12/29
 
 darius plays your midi. a third sub-tab, **MRT2**, runs
