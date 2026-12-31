@@ -167,6 +167,12 @@ your DAW, and "score" opens the score window:
 half time on an odd tempo has to round, because ABC tempos are whole numbers.
 the window says so when it happens.
 
+that midi is the score the render started from. with dettato installed, clicking
+"midi" opens a menu instead. `yuey's score`, or `sheetsage2` if it was transcribed
+from your audio, is the score. `dettato` writes down what's in the audio, drums
+included. dragging the handle still takes the score. see
+[midi transcription](../README.md#midi-transcription).
+
 ### length and seeds
 
 - **let yuey choose** lets the model pick the length, up to the backend's
