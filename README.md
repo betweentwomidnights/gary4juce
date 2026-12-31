@@ -1,6 +1,6 @@
 # gary4juce
 
-**gary v5: yue2 and a native stem separator are now inside the DAW.**
+**gary v5: yue2, a native stem separator and midi export are now inside the DAW.**
 
 a VST3/AU plugin for musicians who want AI to meet them where they actually
 live. for me, that's ableton. for you, it might be fl studio or, if you're
@@ -10,12 +10,12 @@ https://thepatch.gumroad.com/l/gary4juce
 
 **latest stable releases:**
 
-- [gary4juce v5.3.0 (windows VST3 + standalone)](https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.3.0)
+- [gary4juce v5.4.0 (windows VST3 + standalone)](https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.4.0)
 - [gary4juce v5.3.0-mac (macOS AU/VST3 + standalone)](https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.3.0-mac)
 
 **Linux preview:**
 
-- [gary4juce v5.3.0-linux-preview.1 (x64 + ARM64 VST3 + standalone)](https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.3.0-linux-preview.1)
+- [gary4juce v5.4.0-linux-preview.1 (x64 + ARM64 VST3 + standalone)](https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.4.0-linux-preview.1)
 
 **recommended local companions:**
 

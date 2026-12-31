@@ -1,14 +1,14 @@
 {
   "channel": "stable",
-  "latest_version": "5.3.0",
-  "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.3.0",
-  "sha256": "07523a9b4f293fa5115cb28a9db6a07a3a3f0393ffe4883bb775afb6f4bf702e",
-  "published_at": "2026-12-29T21:57:01Z",
+  "latest_version": "5.4.0",
+  "download_url": "https://github.com/betweentwomidnights/gary4juce/releases/tag/v5.4.0",
+  "sha256": "644a4ec290f926d907e3bb8418a6fb73091e01ed5c842444d26ae0661a5add55",
+  "published_at": "2026-12-31T06:18:19Z",
   "notes": [
-    "New in darius: an MRT2 sub-tab. Magenta realtime 2 plays your MIDI, or notes darius writes out from your audio, in the styles you describe.",
-    "Fade between styles over the render with automation lanes.",
-    "The score window can change a score to 4/4 or 6/8, and to 7/8 in ACE Music.",
-    "MRT2 needs gary4local v0.10.0; the remote backend doesn't have it yet. Download it under models in the darius row.",
-    "Pair with gary4local v0.10.0. Close your DAW before replacing plugin files."
+    "Midi from any audio: click the midi handle on the output, the recording buffer or a stem, and drag the parts dettato hears into your DAW.",
+    "Install it from midi transcription in the settings menu, 77 to 90 MB. It runs inside the plugin, without gary4local.",
+    "The standalone app works out the bpm of the midi.",
+    "For bass, separate the stems first.",
+    "Pair with gary4local v0.10.0, the same as before. Close your DAW before replacing plugin files."
   ]
 }
