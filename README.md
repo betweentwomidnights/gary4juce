@@ -69,22 +69,23 @@ Put it on your master, press play, record some audio, and start iterating.
 
 ## latest update
 
-### v5.3.0 - 12/29
+### v5.4.0 - 12/30
 
-**darius plays your midi.** a new **MRT2** sub-tab runs
-[magenta realtime 2](https://github.com/magenta/magenta-realtime). give it a
-melody, chords or both, from midi files or Live clips, and it plays them in the
-styles you describe. it can also write the notes out from your recording or gary's
-output. draw automation lanes to fade between styles over the render.
+**midi from any audio.** the output, the recording buffer and every stem have a
+`midi` handle. click it, and
+[dettato](https://github.com/betweentwomidnights/dettato.cpp) writes down a part
+for each instrument it hears, and the drums. drag them into your DAW one by one or
+all together, at your project's tempo.
 
-it runs in [gary4local v0.10.0](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.10.0).
-the remote backend doesn't have it yet. to play it live, get
-[MRT2Keys](https://github.com/betweentwomidnights/mrt.cpp/releases/tag/mrtiplug2-v0.8.0).
+install it from `midi transcription...` in the settings menu, 77 to 90 MB. it runs
+inside the plugin, with no gary4local and no remote backend. for bass, separate the
+stems first: it's a lot more accurate on a bass stem than on the full mix.
 
-**scores can change meter.** the score window rephrases a yuey or ACE Music score
-in **4/4** or **6/8**, and an ACE Music score in **7/8** too. a song in seven gets
-transcribed in 3/4 or 4/4, so press **7/8** to move its bar lines back. ACE Music
-sometimes slips out of seven anyway, so try another seed.
+**standalone works out the bpm** of the midi, from the output's own tempo or from
+the notes. set your DAW to the bpm it shows.
+
+pair it with [gary4local v0.10.0](https://github.com/betweentwomidnights/gary-localhost-installer/releases/tag/v0.10.0),
+the same as v5.3.0.
 
 older release notes now live in [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
@@ -99,6 +100,7 @@ older release notes now live in [docs/CHANGELOG.md](docs/CHANGELOG.md).
 - [x] run darius locally: MRT3 through gary4local and [mrt.cpp](https://github.com/betweentwomidnights/mrt.cpp) (v5.1.0, with gary4local v0.8.0)
 - [x] add ACE Music beside ACE-Step through [acemusic.cpp](https://github.com/betweentwomidnights/acemusic.cpp) (v5.2.0, with gary4local v0.9.0)
 - [x] play midi with magenta realtime 2 in darius (v5.3.0, with gary4local v0.10.0)
+- [x] get midi from any audio with [dettato.cpp](https://github.com/betweentwomidnights/dettato.cpp) (v5.4.0)
 
 ---
 
